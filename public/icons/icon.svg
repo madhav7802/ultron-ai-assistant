@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ef4444"/>
+      <stop offset="100%" stop-color="#dc2626"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="24" fill="#0a0a0f"/>
+  <rect x="4" y="4" width="120" height="120" rx="20" fill="none" stroke="#ef4444" stroke-width="2" opacity="0.3"/>
+  <!-- Hexagonal AI head -->
+  <polygon points="64,24 96,44 96,84 64,104 32,84 32,44" fill="url(#g)" opacity="0.9"/>
+  <!-- Inner circuit lines -->
+  <line x1="64" y1="38" x2="64" y2="90" stroke="#0a0a0f" stroke-width="2" opacity="0.6"/>
+  <line x1="44" y1="52" x2="84" y2="52" stroke="#0a0a0f" stroke-width="1.5" opacity="0.5"/>
+  <line x1="44" y1="64" x2="84" y2="64" stroke="#0a0a0f" stroke-width="1.5" opacity="0.5"/>
+  <line x1="44" y1="76" x2="84" y2="76" stroke="#0a0a0f" stroke-width="1.5" opacity="0.5"/>
+  <!-- Eye -->
+  <circle cx="64" cy="62" r="6" fill="#0a0a0f"/>
+  <!-- Pulses -->
+  <circle cx="64" cy="24" r="3" fill="#ef4444">
+    <animate attributeName="opacity" values="1;0.3;1" dur="2s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="64" cy="104" r="3" fill="#ef4444">
+    <animate attributeName="opacity" values="0.3;1;0.3" dur="2s" repeatCount="indefinite"/>
+  </circle>
+</svg>

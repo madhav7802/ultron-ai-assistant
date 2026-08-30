@@ -1,0 +1,37 @@
+{
+  "name": "my-app",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite optimize && vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "ext:dev": "wxt",
+    "ext:build": "wxt build",
+    "ext:zip": "wxt zip"
+  },
+  "dependencies": {
+    "@react-three/fiber": "8.15",
+    "@tailwindcss/vite": "^4.1.18",
+    "@types/three": "^0.160.0",
+    "framer-motion": "^12.42.2",
+    "lucide-react": "^1.27.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tailwindcss": "^4.1.18",
+    "three": "^0.160.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "@types/react": "^18.3.1",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^5.1.1",
+    "@wxt-dev/module-react": "^1.2.2",
+    "globals": "^16.5.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.2.4",
+    "vite-plugin-svgr": "^4.5.0",
+    "wxt": "^0.21.1"
+  }
+}

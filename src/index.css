@@ -1,0 +1,294 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Orbitron:wght@600;700;800;900&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "JetBrains Mono", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-heading: "Orbitron", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --color-primary: oklch(0.60 0.24 25);
+  --color-on-primary: oklch(1.0 0 0);
+  --color-secondary: oklch(0.55 0.18 250);
+  --color-accent: oklch(0.72 0.22 30);
+  --color-background: oklch(0.08 0.02 260);
+  --color-foreground: oklch(0.95 0.01 20);
+  --color-muted: oklch(0.14 0.03 280);
+  --color-border: oklch(0.25 0.06 25 / 0.3);
+  --color-destructive: oklch(0.60 0.24 25);
+  --color-ring: oklch(0.60 0.24 25);
+  --color-surface: oklch(0.12 0.03 280);
+  --color-neon: oklch(0.65 0.26 25);
+  --color-neon-glow: oklch(0.60 0.24 25 / 0.15);
+  --color-ultron: oklch(0.55 0.22 20);
+}
+
+/* ── Base Styles ── */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: oklch(0.60 0.24 25 / 0.3) transparent;
+}
+
+body {
+  background: oklch(0.06 0.015 260);
+  color: var(--color-foreground);
+  overflow-x: hidden;
+}
+
+/* ── Glow Utilities ── */
+.glow-red {
+  box-shadow: 0 0 20px oklch(0.60 0.24 25 / 0.15),
+              0 0 40px oklch(0.60 0.24 25 / 0.08),
+              0 0 80px oklch(0.60 0.24 25 / 0.04);
+}
+
+.glow-red-text {
+  text-shadow: 0 0 10px oklch(0.60 0.24 25 / 0.5),
+               0 0 20px oklch(0.60 0.24 25 / 0.3),
+               0 0 40px oklch(0.60 0.24 25 / 0.15);
+}
+
+.glow-red-border {
+  box-shadow: inset 0 0 20px oklch(0.60 0.24 25 / 0.1),
+              0 0 15px oklch(0.60 0.24 25 / 0.08);
+}
+
+/* ── Cinematic Glow (for larger elements) ── */
+.glow-red-cinematic {
+  box-shadow: 0 0 30px oklch(0.60 0.24 25 / 0.2),
+              0 0 60px oklch(0.60 0.24 25 / 0.12),
+              0 0 120px oklch(0.60 0.24 25 / 0.06),
+              inset 0 0 30px oklch(0.60 0.24 25 / 0.04);
+}
+
+.glow-red-text-xl {
+  text-shadow: 0 0 15px oklch(0.60 0.24 25 / 0.6),
+               0 0 30px oklch(0.60 0.24 25 / 0.4),
+               0 0 60px oklch(0.60 0.24 25 / 0.2),
+               0 0 90px oklch(0.60 0.24 25 / 0.1);
+}
+
+/* ── Animated Background ── */
+.ultron-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+}
+
+.ultron-bg::before {
+  content: '';
+  position: absolute;
+  inset: -50%;
+  background:
+    radial-gradient(ellipse at 20% 50%, oklch(0.60 0.24 25 / 0.06) 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 20%, oklch(0.55 0.18 250 / 0.04) 0%, transparent 50%),
+    radial-gradient(ellipse at 50% 80%, oklch(0.65 0.26 25 / 0.03) 0%, transparent 50%);
+  animation: bgPulse 8s ease-in-out infinite;
+}
+
+@keyframes bgPulse {
+  0%, 100% { transform: scale(1); opacity: 0.6; }
+  50% { transform: scale(1.1); opacity: 1; }
+}
+
+/* ── Grid Overlay ── */
+.ultron-grid {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-image:
+    linear-gradient(oklch(0.60 0.24 25 / 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, oklch(0.60 0.24 25 / 0.03) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 60% 60% at 50% 50%, black 30%, transparent 70%);
+  -webkit-mask-image: radial-gradient(ellipse 60% 60% at 50% 50%, black 30%, transparent 70%);
+}
+
+/* ── Scanline Effect ── */
+.scanline {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    oklch(0 0 0 / 0.03) 2px,
+    oklch(0 0 0 / 0.03) 4px
+  );
+}
+
+/* ── Pulsing Ring ── */
+.pulse-ring {
+  position: relative;
+}
+
+.pulse-ring::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 1px solid oklch(0.60 0.24 25 / 0.3);
+  animation: pulseRing 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes pulseRing {
+  0% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.15); }
+}
+
+/* ── Typewriter Cursor ── */
+.typing-cursor::after {
+  content: '▊';
+  animation: blink 1s step-end infinite;
+  color: oklch(0.60 0.24 25);
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+/* ── Message Bubbles ── */
+.message-ultron {
+  background: linear-gradient(135deg, oklch(0.15 0.04 280), oklch(0.12 0.03 280));
+  border: 1px solid oklch(0.60 0.24 25 / 0.2);
+  border-radius: 0 16px 16px 16px;
+}
+
+.message-user {
+  background: linear-gradient(135deg, oklch(0.60 0.24 25 / 0.15), oklch(0.55 0.18 250 / 0.08));
+  border: 1px solid oklch(0.60 0.24 25 / 0.25);
+  border-radius: 16px 0 16px 16px;
+}
+
+/* ── Glow Input ── */
+.glow-input {
+  background: oklch(0.10 0.02 280);
+  border: 1px solid oklch(0.60 0.24 25 / 0.2);
+  transition: all 200ms ease;
+}
+
+.glow-input:focus {
+  border-color: oklch(0.60 0.24 25 / 0.6);
+  box-shadow: 0 0 20px oklch(0.60 0.24 25 / 0.12), 0 0 40px oklch(0.60 0.24 25 / 0.06);
+  outline: none;
+}
+
+/* ── Task Item ── */
+.task-item {
+  background: oklch(0.10 0.02 280);
+  border: 1px solid oklch(0.60 0.24 25 / 0.1);
+  transition: all 200ms ease;
+}
+
+.task-item:hover {
+  border-color: oklch(0.60 0.24 25 / 0.3);
+  box-shadow: 0 0 15px oklch(0.60 0.24 25 / 0.06);
+}
+
+/* ── Stat Card ── */
+.stat-card {
+  background: linear-gradient(135deg, oklch(0.12 0.03 280), oklch(0.10 0.02 280));
+  border: 1px solid oklch(0.60 0.24 25 / 0.15);
+  transition: all 250ms ease;
+}
+
+.stat-card:hover {
+  border-color: oklch(0.60 0.24 25 / 0.35);
+  box-shadow: 0 0 25px oklch(0.60 0.24 25 / 0.1);
+  transform: translateY(-2px);
+}
+
+/* ── Interactive Logo Cursor Glow ── */
+.logo-glow-area:hover {
+  --glow-opacity: 1;
+}
+
+.logo-glow-area {
+  --glow-opacity: 0;
+}
+
+.logo-glow-area::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  border-radius: 16px;
+  background: radial-gradient(circle at center, oklch(0.60 0.24 25 / 0.1), transparent 70%);
+  opacity: var(--glow-opacity, 0);
+  transition: opacity 300ms ease;
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* ── Tab Navigation ── */
+.tab-active {
+  color: oklch(0.65 0.26 25);
+  border-bottom: 2px solid oklch(0.65 0.26 25);
+  text-shadow: 0 0 10px oklch(0.60 0.24 25 / 0.4);
+}
+
+/* ── Scrollbar ── */
+.chat-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.chat-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.chat-scroll::-webkit-scrollbar-thumb {
+  background: oklch(0.60 0.24 25 / 0.3);
+  border-radius: 2px;
+}
+
+/* ── Scanning Line ── */
+@keyframes scanDown {
+  0% { top: -1px; opacity: 0; }
+  10% { opacity: 0.6; }
+  90% { opacity: 0.6; }
+  100% { top: 100%; opacity: 0; }
+}
+
+/* ── Glass Panel ── */
+.glass-panel {
+  background: oklch(0.10 0.02 280 / 0.55);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid oklch(0.60 0.24 25 / 0.12);
+  border-radius: 12px;
+}
+
+.glass-panel-light {
+  background: oklch(0.12 0.02 280 / 0.35);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid oklch(0.60 0.24 25 / 0.08);
+  border-radius: 10px;
+}
+
+/* ── Reduced Motion ── */
+@media (prefers-reduced-motion: reduce) {
+  .ultron-bg::before,
+  .pulse-ring::after {
+    animation: none;
+  }
+  .typing-cursor::after {
+    animation: none;
+  }
+  .stat-card:hover {
+    transform: none;
+  }
+  .scanDown {
+    animation: none;
+  }
+}
+
+/* ── Focus Visible ── */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid oklch(0.60 0.24 25);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
