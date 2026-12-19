@@ -1,0 +1,531 @@
+import type {
+  BrowserAgentAction,
+  BrowserAgentStepLog,
+  BrowserPageState,
+} from '../types/ultron';
+import { getComputeOptionsAsync, getOllamaConfig } from './ollamaService';
+import { hasPromptInjection } from './memoryService';
+import { isCodeCreationRequest } from './codeProjectService';
+
+export interface AppRouteSpec {
+  re: RegExp;
+  host: string;
+  url: string;
+  searchUrl?: (q: string) => string;
+}
+
+export const KNOWN_APP_ROUTES: AppRouteSpec[] = [
+  {
+    re: /\byoutube\b/i,
+    host: 'youtube.com',
+    url: 'https://www.youtube.com',
+    searchUrl: (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
+  },
+  {
+    re: /\bgithub\b/i,
+    host: 'github.com',
+    url: 'https://github.com',
+    searchUrl: (q) => `https://github.com/search?q=${encodeURIComponent(q)}`,
+  },
+  {
+    re: /\bwikipedia\b/i,
+    host: 'wikipedia.org',
+    url: 'https://en.wikipedia.org',
+    searchUrl: (q) => `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(q)}`,
+  },
+  {
+    re: /\bgoogle\s+maps\b|\bmaps\b/i,
+    host: 'google.com/maps',
+    url: 'https://www.google.com/maps',
+    searchUrl: (q) => `https://www.google.com/maps/search/${encodeURIComponent(q)}`,
+  },
+  { re: /\bgoogle\s+docs\b|\bdocs\.google\b/i, host: 'docs.google.com', url: 'https://docs.google.com' },
+  { re: /\bgoogle\s+sheets\b|\bsheets\.google\b/i, host: 'docs.google.com/spreadsheets', url: 'https://docs.google.com/spreadsheets' },
+  { re: /\bgoogle\s+slides\b|\bslides\.google\b/i, host: 'docs.google.com/presentation', url: 'https://docs.google.com/presentation' },
+  { re: /\bgoogle\s+drive\b|\bdrive\.google\b/i, host: 'drive.google.com', url: 'https://drive.google.com' },
+  { re: /\bgoogle\s+calendar\b|\bcalendar\b/i, host: 'calendar.google.com', url: 'https://calendar.google.com' },
+  { re: /\bgoogle\s+meet\b/i, host: 'meet.google.com', url: 'https://meet.google.com' },
+  { re: /\bgmail\b/i, host: 'mail.google.com', url: 'https://mail.google.com', searchUrl: (q) => `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(q)}` },
+  { re: /\boutlook\b/i, host: 'outlook.live.com', url: 'https://outlook.live.com/mail/' },
+  {
+    re: /\bgoogle\b/i,
+    host: 'google.com',
+    url: 'https://www.google.com',
+    searchUrl: (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}`,
+  },
+  {
+    re: /\breddit\b/i,
+    host: 'reddit.com',
+    url: 'https://www.reddit.com',
+    searchUrl: (q) => `https://www.reddit.com/search/?q=${encodeURIComponent(q)}`,
+  },
+  {
+    re: /\b(?:twitter|x\.com)\b/i,
+    host: 'x.com',
+    url: 'https://x.com',
+    searchUrl: (q) => `https://x.com/search?q=${encodeURIComponent(q)}`,
+  },
+  {
+    re: /\bstack\s*overflow\b/i,
+    host: 'stackoverflow.com',
+    url: 'https://stackoverflow.com',
+    searchUrl: (q) => `https://stackoverflow.com/search?q=${encodeURIComponent(q)}`,
+  },
+  {
+    re: /\bamazon\b/i,
+    host: 'amazon.com',
+    url: 'https://www.amazon.com',
+    searchUrl: (q) => `https://www.amazon.com/s?k=${encodeURIComponent(q)}`,
+  },
+  {
+    re: /\bebay\b/i,
+    host: 'ebay.com',
+    url: 'https://www.ebay.com',
+    searchUrl: (q) => `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(q)}`,
+  },
+  { re: /\bnetflix\b/i, host: 'netflix.com', url: 'https://www.netflix.com', searchUrl: (q) => `https://www.netflix.com/search?q=${encodeURIComponent(q)}` },
+  { re: /\bspotify\b/i, host: 'open.spotify.com', url: 'https://open.spotify.com', searchUrl: (q) => `https://open.spotify.com/search/${encodeURIComponent(q)}` },
+  { re: /\blinkedin\b/i, host: 'linkedin.com', url: 'https://www.linkedin.com', searchUrl: (q) => `https://www.linkedin.com/search/results/all/?keywords=${encodeURIComponent(q)}` },
+  { re: /\bslack\b/i, host: 'app.slack.com', url: 'https://app.slack.com' },
+  { re: /\bdiscord\b/i, host: 'discord.com', url: 'https://discord.com/app' },
+  { re: /\bfigma\b/i, host: 'figma.com', url: 'https://www.figma.com' },
+  { re: /\bcanva\b/i, host: 'canva.com', url: 'https://www.canva.com' },
+  { re: /\btrello\b/i, host: 'trello.com', url: 'https://trello.com' },
+  { re: /\blinear\b/i, host: 'linear.app', url: 'https://linear.app' },
+  { re: /\bgitlab\b/i, host: 'gitlab.com', url: 'https://gitlab.com', searchUrl: (q) => `https://gitlab.com/search?search=${encodeURIComponent(q)}` },
+  { re: /\bhacker\s*news\b/i, host: 'news.ycombinator.com', url: 'https://news.ycombinator.com' },
+  { re: /\bchatgpt\b/i, host: 'chatgpt.com', url: 'https://chatgpt.com' },
+  { re: /\bclaude\b/i, host: 'claude.ai', url: 'https://claude.ai' },
+  { re: /\bperplexity\b/i, host: 'perplexity.ai', url: 'https://www.perplexity.ai', searchUrl: (q) => `https://www.perplexity.ai/search?q=${encodeURIComponent(q)}` },
+  { re: /\bnotion\b/i, host: 'notion.so', url: 'https://www.notion.so' },
+  { re: /\bmedium\b/i, host: 'medium.com', url: 'https://medium.com', searchUrl: (q) => `https://medium.com/search?q=${encodeURIComponent(q)}` },
+  { re: /\bsubstack\b/i, host: 'substack.com', url: 'https://substack.com', searchUrl: (q) => `https://substack.com/search/${encodeURIComponent(q)}` },
+  { re: /\bpinterest\b/i, host: 'pinterest.com', url: 'https://www.pinterest.com', searchUrl: (q) => `https://www.pinterest.com/search/pins/?q=${encodeURIComponent(q)}` },
+  { re: /\btradingview\b/i, host: 'tradingview.com', url: 'https://www.tradingview.com' },
+  { re: /\bcodepen\b/i, host: 'codepen.io', url: 'https://codepen.io', searchUrl: (q) => `https://codepen.io/search/pens?q=${encodeURIComponent(q)}` },
+  { re: /\bduckduckgo\b/i, host: 'duckduckgo.com', url: 'https://duckduckgo.com', searchUrl: (q) => `https://duckduckgo.com/?q=${encodeURIComponent(q)}` },
+  { re: /\bbing\b/i, host: 'bing.com', url: 'https://www.bing.com', searchUrl: (q) => `https://www.bing.com/search?q=${encodeURIComponent(q)}` },
+  { re: /\bmdn\b/i, host: 'developer.mozilla.org', url: 'https://developer.mozilla.org', searchUrl: (q) => `https://developer.mozilla.org/en-US/search?q=${encodeURIComponent(q)}` },
+  { re: /\bhugging\s*face\b/i, host: 'huggingface.co', url: 'https://huggingface.co', searchUrl: (q) => `https://huggingface.co/search/full-text?q=${encodeURIComponent(q)}` },
+  { re: /\bnpm\b/i, host: 'npmjs.com', url: 'https://www.npmjs.com', searchUrl: (q) => `https://www.npmjs.com/search?q=${encodeURIComponent(q)}` },
+  { re: /\bpypi\b/i, host: 'pypi.org', url: 'https://pypi.org', searchUrl: (q) => `https://pypi.org/search/?q=${encodeURIComponent(q)}` },
+  { re: /\btwitch\b/i, host: 'twitch.tv', url: 'https://www.twitch.tv', searchUrl: (q) => `https://www.twitch.tv/search?term=${encodeURIComponent(q)}` },
+  { re: /\bsoundcloud\b/i, host: 'soundcloud.com', url: 'https://soundcloud.com', searchUrl: (q) => `https://soundcloud.com/search?q=${encodeURIComponent(q)}` },
+  { re: /\bimdb\b/i, host: 'imdb.com', url: 'https://www.imdb.com', searchUrl: (q) => `https://www.imdb.com/find/?q=${encodeURIComponent(q)}` },
+];
+
+const APP_NAMES_RE = KNOWN_APP_ROUTES.map((r) => `(?:${r.re.source})`).join('|');
+const APP_NAV_RE = new RegExp(`\\b(?:open|go\\s+to|take\\s+me\\s+to|head\\s+to|navigate\\s+to|visit|launch|load|bring\\s+up|pull\\s+up|use|check|ask|play\\s+.+\\s+on|watch\\s+.+\\s+on|listen\\s+to\\s+.+\\s+on|show\\s+me\\s+.+\\s+on|work\\s+in|search\\s+(?:for\\s+.+\\s+)?(?:on|in)|(?:compose|draft|write|create|post|ask)\\s+.+\\s+(?:in|on))\\s+(?:the\\s+)?(?:${APP_NAMES_RE}|https?:\\/\\/\\S+|[a-z0-9-]+\\.(?:com|org|io|dev|ai|net|edu|gov|app|so)\\b)`, 'i');
+const UI_ACTION_RE = /\b(click(?:\s+on)?|tap(?:\s+on)?|press\s+(?:the\s+)?(?:button|enter|escape|tab)|type\s+.+\s+(?:in|into)|fill\s*(?:out|in)|enter\s+.+\s+(?:in|into)|write\s+.+\s+(?:in|into)|scroll\s+(?:down|up|to\s+top|to\s+bottom)|page\s+(?:down|up)|select\s+option|choose\s+.+\s+from|check\s+(?:the\s+)?box|uncheck|toggle\s+(?:the\s+)?|open\s+(?:a\s+)?new\s+tab|close\s+(?:this\s+|the\s+)?tab|switch\s+(?:to\s+)?(?:the\s+)?(?:\S+\s+)?tab|use\s+(?:the\s+)?(?:browser|app|website|page)|work\s+on\s+(?:this\s+|the\s+)?(?:app|page|tab|form)|compose\s+(?:an?\s+)?(?:email|message|reply|post)|reply\s+to\s+(?:this|the)|submit\s+(?:this\s+|the\s+)?form|go\s+back|refresh\s+(?:the\s+)?page|reload\s+(?:the\s+)?(?:page|tab)|(?:pause|resume|mute|unmute)\s*(?:the\s+)?(?:video|audio|music|tab|player)?|(?:open|click)\s+(?:the\s+)?(?:first|second|third|top|next)\s+(?:video|result|link|item|article|tab)|play\s+(?:the\s+)?(?:first|top)?\s*video)\b/i;
+
+export function isBrowserAutomationRequest(input: string): boolean {
+  const trimmed = input.trim();
+  if (!trimmed || trimmed.length < 4) return false;
+  if (/^\s*(switch\s+to|set\s+mode|change\s+mode|blend)\s+/i.test(trimmed)) return false;
+  if (isCodeCreationRequest(trimmed) && !/\b(on\s+(?:this\s+)?(?:page|tab|browser)|in\s+(?:the\s+)?browser|https?:\/\/)\b/i.test(trimmed)) {
+    return false;
+  }
+  return APP_NAV_RE.test(trimmed) || UI_ACTION_RE.test(trimmed);
+}
+
+/**
+ * Extracts an immediate early navigation or viewport command while the user is still speaking
+ * so the browser can start acting "on the go" without waiting for full sentence termination.
+ */
+export function detectEarlyNavCommand(partialText: string): { key: string; action: BrowserAgentAction } | null {
+  const clean = partialText.trim();
+  if (clean.length < 5) return null;
+
+  if (/\b(?:scroll\s+down|page\s+down)\b/i.test(clean)) return { key: 'scroll:down', action: { type: 'scroll', direction: 'down' } };
+  if (/\b(?:scroll\s+up|page\s+up)\b/i.test(clean)) return { key: 'scroll:up', action: { type: 'scroll', direction: 'up' } };
+  if (/^\s*go\s+back\b/i.test(clean)) return { key: 'go_back', action: { type: 'go_back' } };
+  if (/^\s*(?:refresh|reload)(?:\s+(?:this\s+)?(?:page|tab))?\s*$/i.test(clean)) return { key: 'reload', action: { type: 'reload' } };
+  if (/^\s*pause(?:\s+(?:the\s+)?(?:video|audio|music))?\s*$/i.test(clean)) return { key: 'media:pause', action: { type: 'media', command: 'pause' } };
+  if (/^\s*(?:resume|play)(?:\s+(?:the\s+)?(?:video|audio|music))?\s*$/i.test(clean)) return { key: 'media:play', action: { type: 'media', command: 'play' } };
+  if (/^\s*mute(?:\s+(?:the\s+)?(?:video|audio|tab))?\s*$/i.test(clean)) return { key: 'media:mute', action: { type: 'media', command: 'mute' } };
+  if (/^\s*unmute(?:\s+(?:the\s+)?(?:video|audio|tab))?\s*$/i.test(clean)) return { key: 'media:unmute', action: { type: 'media', command: 'unmute' } };
+
+  const tabMatch = clean.match(/\bswitch\s+(?:to\s+)?(?:the\s+)?([a-z0-9 .-]{2,25})\s+tab\b/i);
+  if (tabMatch) {
+    const q = tabMatch[1].trim();
+    return { key: `tab:${q.toLowerCase()}`, action: { type: 'switch_tab', query: q } };
+  }
+  if (/^\s*close\s+(?:this\s+|the\s+)?tab\s*$/i.test(clean)) return { key: 'close_tab', action: { type: 'close_tab' } };
+  if (/^\s*(?:open\s+(?:a\s+)?)?new\s+tab\s*$/i.test(clean)) return { key: 'new_tab', action: { type: 'new_tab' } };
+
+  for (const app of KNOWN_APP_ROUTES) {
+    const openAppRe = new RegExp(`\\b(?:open|go\\s+to|take\\s+me\\s+to|head\\s+to|pull\\s+up|visit|launch)\\s+(?:the\\s+)?${app.re.source}`, 'i');
+    if (openAppRe.test(clean)) {
+      return { key: `url:${app.host}`, action: { type: 'open_url', url: app.url } };
+    }
+  }
+
+  const domainMatch = clean.match(/\b(?:open|go\s+to|take\s+me\s+to|head\s+to|visit)\s+([a-z0-9-]+\.(?:com|org|io|dev|ai|net))\b/i);
+  if (domainMatch) {
+    const host = domainMatch[1].toLowerCase();
+    return { key: `url:${host}`, action: { type: 'open_url', url: `https://${host}` } };
+  }
+
+  return null;
+}
+
+function extractAppSearchQuery(goal: string): { app: AppRouteSpec; query: string; wantsPlay: boolean } | null {
+  const wantsPlay = /\b(play|watch|listen)\b/i.test(goal);
+  for (const app of KNOWN_APP_ROUTES) {
+    if (!app.re.test(goal) || !app.searchUrl) continue;
+
+    // Pattern 1: "open youtube and search [for] X" / "pull up github and look up X"
+    const p1 = goal.match(/\b(?:and\s+)?(?:search(?:\s+for)?|look\s+up|find|check(?:\s+for)?|show\s+me|play|watch|listen\s+to)\s+(.+?)(?:\s+and\s+(?:play|open|click)\b|$)/i);
+    // Pattern 2: "play X on youtube" / "search X on github" / "watch X on youtube"
+    const p2 = goal.match(new RegExp(`\\b(?:search(?:\\s+for)?|find|show\\s+me|play|watch|listen\\s+to)\\s+(.+?)\\s+(?:on|in)\\s+${app.re.source}`, 'i'));
+
+    const rawQ = (p2?.[1] || p1?.[1] || '')
+      .replace(/^(?:the\s+)?(?:video|song|track|for|me)\s+/i, '')
+      .replace(/^(?:on|in)\s+\S+\s*/i, '')
+      .trim();
+
+    if (rawQ && rawQ.length >= 2 && !/^(?:youtube|github|google|wikipedia|reddit|amazon|maps|duckduckgo|bing|npm|pypi|imdb|soundcloud)$/i.test(rawQ)) {
+      return { app, query: rawQ, wantsPlay };
+    }
+  }
+  return null;
+}
+
+export function inferInitialNavigationUrl(goal: string, currentUrl: string): string | null {
+  const directSearch = extractAppSearchQuery(goal);
+  if (directSearch?.app.searchUrl) {
+    const target = directSearch.app.searchUrl(directSearch.query);
+    if (!currentUrl.toLowerCase().includes(encodeURIComponent(directSearch.query).toLowerCase())) {
+      return target;
+    }
+  }
+
+  const explicitUrl = goal.match(/https?:\/\/[^\s"'<>]+/i)?.[0];
+  if (explicitUrl) {
+    try {
+      const targetHost = new URL(explicitUrl).hostname.replace(/^www\./, '');
+      if (!currentUrl.includes(targetHost)) return explicitUrl;
+    } catch {}
+    return null;
+  }
+
+  const bareDomain = goal.match(/\b(?:open|go\s+to|navigate\s+to|visit)\s+([a-z0-9-]+\.(?:com|org|io|dev|ai|net|edu|gov)(?:\/\S*)?)/i)?.[1];
+  if (bareDomain) {
+    const cleanHost = bareDomain.split('/')[0].replace(/^www\./, '');
+    if (!currentUrl.includes(cleanHost)) return `https://${bareDomain}`;
+    return null;
+  }
+
+  for (const app of KNOWN_APP_ROUTES) {
+    if (app.re.test(goal) && !currentUrl.toLowerCase().includes(app.host)) {
+      return app.url;
+    }
+  }
+  return null;
+}
+
+const RISKY_LABEL_RE = /\b(buy|purchase|checkout|place\s*order|pay\s*now|submit\s*payment|transfer|wire|delete\s*account|delete\s*repo|remove\s*forever|send\s*email|send\s*message|post\s*publicly|publish|sign\s*in|log\s*in|confirm\s*order)\b/i;
+
+export function detectRiskyAction(
+  action: BrowserAgentAction,
+  state: BrowserPageState,
+): { actionKey: string; reason: string; targetLabel: string } | null {
+  if (action.type === 'type') {
+    const el = state.elements.find((e) => e.refId === action.refId);
+    if (el?.sensitive) {
+      return {
+        actionKey: `type:${action.refId}:password`,
+        reason: 'Entering text into a protected password or credential field requires confirmation.',
+        targetLabel: el.label,
+      };
+    }
+    if (action.submit && RISKY_LABEL_RE.test(el?.label || '')) {
+      return {
+        actionKey: `submit:${action.refId}:${el?.label || ''}`,
+        reason: `Submitting "${el?.label || action.refId}" may trigger a sensitive action.`,
+        targetLabel: el?.label || action.refId,
+      };
+    }
+  }
+
+  if (action.type === 'click') {
+    const el = state.elements.find((e) => e.refId === action.refId);
+    const label = el?.label || action.refId;
+    if (RISKY_LABEL_RE.test(label) || (el?.href && RISKY_LABEL_RE.test(el.href))) {
+      return {
+        actionKey: `click:${action.refId}:${label}`,
+        reason: `Clicking "${label}" could perform a financial, account, deletion, or external send action.`,
+        targetLabel: label,
+      };
+    }
+  }
+
+  return null;
+}
+
+export function tryDeterministicStep(
+  goal: string,
+  state: BrowserPageState,
+  steps: BrowserAgentStepLog[],
+): BrowserAgentAction | null {
+  const lowGoal = goal.toLowerCase().trim();
+  const alreadyNavigated = steps.some((s) => s.action === 'open_url');
+  const alreadyClicked = steps.some((s) => s.action === 'click');
+
+  if (steps.length === 0) {
+    const fastUrl = inferInitialNavigationUrl(goal, state.url);
+    if (fastUrl) return { type: 'open_url', url: fastUrl };
+  }
+
+  // After landing on YouTube search results, automatically click top video if user asked to "play" or "open first video"
+  if (/youtube\.com\/results/i.test(state.url) && /\b(play|watch|open\s+(?:the\s+)?(?:first|top)\s+video)\b/i.test(lowGoal)) {
+    if (!alreadyClicked) {
+      const videoLink = state.elements.find(
+        (e) => e.tag === 'a' && e.href && /youtube\.com\/watch\?v=/i.test(e.href) && e.label.length >= 4,
+      );
+      if (videoLink) return { type: 'click', refId: videoLink.refId };
+    } else {
+      return { type: 'done', summary: `Opened YouTube results for "${goal}" and selected the top video.` };
+    }
+  }
+
+  // If a direct app+search URL already loaded on step 1 and user didn't ask for a follow-up UI interaction, finish fast!
+  const directSearch = extractAppSearchQuery(goal);
+  const hasFollowUpIntent = /\b(play|watch|open\s+(?:the\s+)?(?:first|top|second)|click|filter|sort|compose|write|ask|fill|select)\b/i.test(lowGoal);
+  if (alreadyNavigated && directSearch && !directSearch.wantsPlay && !hasFollowUpIntent) {
+    return { type: 'done', summary: `Opened ${directSearch.app.host} results for "${directSearch.query}".` };
+  }
+
+  // Instant scroll / back / reload / media / tabs / ordinal link / keystrokes
+  if (steps.length === 0) {
+    if (/^\s*close\s+(?:this\s+|the\s+)?tab\s*$/i.test(lowGoal)) return { type: 'close_tab' };
+    if (/^\s*(?:open\s+(?:a\s+)?)?new\s+tab\s*$/i.test(lowGoal)) return { type: 'new_tab' };
+    const keyPress = lowGoal.match(/^\s*press\s+(enter|escape|esc|tab|space)\s*$/i);
+    if (keyPress) {
+      const k = keyPress[1].toLowerCase();
+      const normalized = k === 'esc' || k === 'escape' ? 'Escape' : k === 'tab' ? 'Tab' : k === 'space' ? 'Space' : 'Enter';
+      return { type: 'press_key', key: normalized };
+    }
+    if (/^\s*(?:scroll|page)\s+(down|to\s+bottom|up|to\s+top)\s*$/i.test(lowGoal)) {
+      const dir = /bottom/i.test(lowGoal) ? 'bottom' : /up/i.test(lowGoal) ? 'up' : /top/i.test(lowGoal) ? 'top' : 'down';
+      return { type: 'scroll', direction: dir };
+    }
+    if (/^\s*go\s+back\b/i.test(lowGoal)) return { type: 'go_back' };
+    if (/^\s*(?:refresh|reload)(?:\s+(?:this\s+)?(?:page|tab))?\s*$/i.test(lowGoal)) return { type: 'reload' };
+    if (/^\s*pause(?:\s+(?:the\s+)?(?:video|audio|music|player))?\s*$/i.test(lowGoal)) return { type: 'media', command: 'pause' };
+    if (/^\s*(?:resume|play)(?:\s+(?:the\s+)?(?:video|audio|music|player))?\s*$/i.test(lowGoal)) return { type: 'media', command: 'play' };
+    if (/^\s*mute(?:\s+(?:the\s+)?(?:video|audio|tab))?\s*$/i.test(lowGoal)) return { type: 'media', command: 'mute' };
+    if (/^\s*unmute(?:\s+(?:the\s+)?(?:video|audio|tab))?\s*$/i.test(lowGoal)) return { type: 'media', command: 'unmute' };
+
+    const ordinalMatch = goal.match(/^\s*(?:open|click|select)\s+(?:the\s+)?(first|second|third|top)\s+(?:video|result|link|item|article)\s*$/i);
+    if (ordinalMatch) {
+      const idx = /second/i.test(ordinalMatch[1]) ? 1 : /third/i.test(ordinalMatch[1]) ? 2 : 0;
+      const links = state.elements.filter((e) => e.tag === 'a' && e.href && /^https?:\/\//i.test(e.href) && e.label.length >= 6);
+      if (links[idx]) return { type: 'click', refId: links[idx].refId };
+    }
+
+    const tabMatch = goal.match(/^\s*switch\s+(?:to\s+)?(?:the\s+)?([a-z0-9 .-]{2,30}?)(?:\s+tab)?\s*$/i);
+    if (tabMatch) return { type: 'switch_tab', query: tabMatch[1].trim() };
+
+    const clickOnly = goal.match(/^\s*(?:click|tap|press)\s+(?:on\s+)?(?:the\s+)?["']?([^"']+)["']?\s*$/i);
+    if (clickOnly) {
+      const want = clickOnly[1].replace(/\s+(button|link|tab)$/i, '').trim().toLowerCase();
+      const exact = state.elements.find((e) => e.label.toLowerCase() === want);
+      if (exact) return { type: 'click', refId: exact.refId };
+      const partial = state.elements.find((e) => e.label.toLowerCase().includes(want));
+      if (partial) return { type: 'click', refId: partial.refId };
+    }
+
+    // Fast deterministic search on the currently open website/app (no LLM round-trip)
+    const siteSearch = goal.match(/^\s*(?:search(?:\s+(?:this\s+(?:site|page|app)|here))?(?:\s+for)?|look\s+up)\s+["']?(.+?)["']?\s*$/i);
+    if (siteSearch && siteSearch[1]) {
+      const searchBox = state.elements.find(
+        (e) =>
+          (e.tag === 'input' || e.tag === 'textarea' || e.role === 'searchbox' || e.role === 'combobox') &&
+          !e.sensitive &&
+          (e.type === 'search' || e.role === 'searchbox' || /search|find|query|filter/i.test(e.label)),
+      );
+      if (searchBox) {
+        return { type: 'type', refId: searchBox.refId, text: siteSearch[1].trim(), clear: true, submit: true };
+      }
+    }
+
+    // Fast deterministic "type X into Y" / "fill Y with X"
+    const typeInto = goal.match(/^\s*(?:type|enter|put)\s+["']?(.+?)["']?\s+(?:in|into)\s+(?:the\s+)?["']?(.+?)["']?\s*$/i)
+      || goal.match(/^\s*fill\s+(?:in|out)?\s*(?:the\s+)?["']?(.+?)["']?\s+with\s+["']?(.+?)["']?\s*$/i);
+    if (typeInto) {
+      const isFill = /^\s*fill/i.test(goal);
+      const val = (isFill ? typeInto[2] : typeInto[1]).trim();
+      const fieldWant = (isFill ? typeInto[1] : typeInto[2]).replace(/\s+(field|box|input)$/i, '').trim().toLowerCase();
+      const targetInput = state.elements.find(
+        (e) =>
+          (e.tag === 'input' || e.tag === 'textarea' || e.role === 'textbox') &&
+          !e.sensitive &&
+          e.label.toLowerCase().includes(fieldWant),
+      );
+      if (targetInput && val) {
+        return { type: 'type', refId: targetInput.refId, text: val, clear: true, submit: /\bsubmit\b/i.test(goal) };
+      }
+    }
+  }
+
+  if (steps.length === 1 && ['scroll', 'go_back', 'switch_tab', 'reload', 'media', 'new_tab', 'close_tab', 'press_key'].includes(steps[0].action)) {
+    return { type: 'done', summary: steps[0].result };
+  }
+  if (steps.length === 1 && steps[0].action === 'type' && /\b(?:submit|search)\b/i.test(goal)) {
+    return { type: 'done', summary: steps[0].result };
+  }
+
+  return null;
+}
+
+/**
+ * Lightweight offline heuristic fallback: matches explicit UI actions against observed DOM refs
+ * when Ollama is disabled/unavailable so common app interactions still succeed cleanly.
+ */
+function heuristicDomFallback(goal: string, state: BrowserPageState, steps: BrowserAgentStepLog[]): BrowserAgentAction | null {
+  if (steps.length >= 2) return null;
+  const lowGoal = goal.toLowerCase();
+  const clickedIds = new Set(steps.map((s) => s.target?.split(':')[0]).filter(Boolean));
+
+  // Toggle checkbox/switch ("check/enable/toggle dark mode")
+  if (/\b(toggle|check|uncheck|enable|disable)\b/i.test(lowGoal)) {
+    const targetWords = lowGoal.replace(/\b(toggle|check|uncheck|enable|disable|the|switch|checkbox|option|mode)\b/g, ' ').trim().split(/\s+/).filter((w) => w.length > 2);
+    const hit = state.elements.find(
+      (e) => !clickedIds.has(e.refId) && (e.type === 'checkbox' || e.type === 'radio' || e.role === 'switch' || e.role === 'checkbox')
+        && targetWords.some((w) => e.label.toLowerCase().includes(w)),
+    );
+    if (hit) return { type: 'click', refId: hit.refId };
+  }
+
+  // Compose / New item buttons ("compose", "new email", "new note", "reply")
+  for (const verb of ['compose', 'new message', 'new email', 'new doc', 'new document', 'new note', 'reply', 'comment', 'create']) {
+    if (lowGoal.includes(verb)) {
+      const btn = state.elements.find(
+        (e) => !clickedIds.has(e.refId) && (e.tag === 'button' || e.role === 'button' || e.tag === 'a') && e.label.toLowerCase().includes(verb),
+      );
+      if (btn) return { type: 'click', refId: btn.refId };
+    }
+  }
+
+  // AI/Chat web app prompt box ("ask ..." / "type ..." / "send ...")
+  const askMatch = goal.match(/\b(?:ask(?:\s+\S+)?(?:\s+to)?|prompt|send\s+message)\s+["']?(.+?)["']?$/i);
+  if (askMatch?.[1]) {
+    const box = state.elements.find(
+      (e) => !e.sensitive && (e.tag === 'textarea' || e.role === 'textbox' || e.tag === 'div') && /ask|message|prompt|chat|anything|write/i.test(e.label),
+    );
+    if (box) return { type: 'type', refId: box.refId, text: askMatch[1].trim(), clear: false, submit: true };
+  }
+
+  return null;
+}
+
+function parseAgentAction(raw: string): BrowserAgentAction | null {
+  const cleaned = raw.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+  const candidates = [cleaned];
+  const braceMatch = cleaned.match(/\{[\s\S]*\}/);
+  if (braceMatch) candidates.push(braceMatch[0]);
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate) as BrowserAgentAction;
+      if (parsed && typeof parsed.type === 'string') return parsed;
+    } catch {}
+  }
+  return null;
+}
+
+function formatCompactState(goal: string, state: BrowserPageState, steps: BrowserAgentStepLog[]): string {
+  const tabsText = state.openTabs
+    .slice(0, 8)
+    .map((t) => `[tab ${t.id}${t.active ? '*' : ''}] ${t.title.slice(0, 40)}`)
+    .join(' | ');
+
+  const elemsText = state.elements.length
+    ? state.elements
+        .slice(0, 45)
+        .map((e) => {
+          const meta = [e.type, e.role, e.checked !== undefined ? `checked=${e.checked}` : '', e.inDialog ? 'dialog' : ''].filter(Boolean).join('/');
+          const val = e.value ? `="${e.value}"` : '';
+          return `[${e.refId}] <${e.tag}${meta ? ` ${meta}` : ''}> "${e.label.slice(0, 55)}"${val}`;
+        })
+        .join('\n')
+    : '(no interactive DOM controls)';
+
+  const historyText = steps.length
+    ? steps.slice(-5).map((s) => `${s.step}. ${s.action}${s.target ? `(${s.target})` : ''}=>${s.result}`).join('\n')
+    : '(none)';
+
+  const safeExcerpt = hasPromptInjection(state.textExcerpt)
+    ? '[withheld]'
+    : state.textExcerpt.slice(0, 360);
+
+  return `GOAL: ${goal}
+TAB: "${state.title.slice(0, 60)}" (${state.url.slice(0, 90)}) | Open: ${tabsText || 'none'}
+STEPS:
+${historyText}
+ELEMENTS:
+${elemsText}
+TEXT: ${safeExcerpt}
+
+Return ONE JSON action (interact directly with ELEMENTS on TAB; call "done" once GOAL is completed):
+{"type":"click","refId":"e1"} | {"type":"type","refId":"e1","text":"...","submit":true} | {"type":"select_option","refId":"e1","value":"..."} | {"type":"press_key","key":"Enter"} | {"type":"scroll","direction":"down"} | {"type":"switch_tab","query":"..."} | {"type":"new_tab","url":"https://..."} | {"type":"close_tab"} | {"type":"open_url","url":"https://..."} | {"type":"wait","ms":1000} | {"type":"go_back"} | {"type":"done","summary":"..."} | {"type":"ask_user","question":"..."}`;
+}
+
+export async function planNextBrowserStep(
+  goal: string,
+  state: BrowserPageState,
+  steps: BrowserAgentStepLog[],
+): Promise<{ action: BrowserAgentAction | null; error?: string }> {
+  const fast = tryDeterministicStep(goal, state, steps);
+  if (fast) return { action: fast };
+
+  const cfg = await getOllamaConfig();
+  if (!cfg.enabled) {
+    const heuristic = heuristicDomFallback(goal, state, steps);
+    if (heuristic) return { action: heuristic };
+    return { action: null, error: 'Local Ollama engine is disabled — enable Ollama in Settings.' };
+  }
+
+  try {
+    const computeOpts = await getComputeOptionsAsync(cfg.model);
+    const res = await fetch(`${cfg.baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: cfg.model,
+        stream: false,
+        format: 'json',
+        keep_alive: '30m',
+        ...(cfg.model.startsWith('gemma4') ? { think: false } : {}),
+        options: { temperature: 0.1, top_p: 0.85, ...computeOpts, num_predict: 160 },
+        messages: [
+          {
+            role: 'system',
+            content: 'You are ULTRON Browser Operator working directly inside web apps like a real user. Inspect ELEMENTS (including dialog controls, checkboxes/switches, rich-text editors, buttons, tabs) and pick the best next JSON action (`click`, `type`, `select_option`, `press_key`, `scroll`, `switch_tab`, `new_tab`, `close_tab`, `open_url`, `wait`, `done`). Use `done` as soon as GOAL is achieved. Output ONLY valid JSON.',
+          },
+          { role: 'user', content: formatCompactState(goal, state, steps) },
+        ],
+      }),
+      signal: AbortSignal.timeout(45000),
+    });
+    if (!res.ok) {
+      const heuristic = heuristicDomFallback(goal, state, steps);
+      if (heuristic) return { action: heuristic };
+      return { action: null, error: `Ollama HTTP ${res.status}` };
+    }
+    const data = await res.json();
+    const raw = String(data?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    const parsed = parseAgentAction(raw);
+    if (!parsed) {
+      const heuristic = heuristicDomFallback(goal, state, steps);
+      if (heuristic) return { action: heuristic };
+      return { action: null, error: 'Unable to parse model action JSON.' };
+    }
+    return { action: parsed };
+  } catch (err) {
+    const heuristic = heuristicDomFallback(goal, state, steps);
+    if (heuristic) return { action: heuristic };
+    return { action: null, error: err instanceof Error ? err.message : 'Ollama planning error' };
+  }
+}

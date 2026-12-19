@@ -11,7 +11,12 @@ node_modules
 dist
 dist-ssr
 .output
+.wxt
+.env
+.env.*
 *.local
+__pycache__/
+*.py[cod]
 
 # Editor directories and files
 .vscode/*

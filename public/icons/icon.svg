@@ -1,26 +1,89 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <defs>
-    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#ef4444"/>
-      <stop offset="100%" stop-color="#dc2626"/>
+    <!-- Background Gradient -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0e0f1e" />
+      <stop offset="100%" stop-color="#06070d" />
     </linearGradient>
+
+    <!-- Neon Rim Gradient -->
+    <linearGradient id="neonRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff3b56" />
+      <stop offset="50%" stop-color="#ef4444" />
+      <stop offset="100%" stop-color="#99001a" />
+    </linearGradient>
+
+    <!-- Emblem Blade Gradient -->
+    <linearGradient id="bladeGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff3d5a" />
+      <stop offset="70%" stop-color="#e60026" />
+      <stop offset="100%" stop-color="#990017" />
+    </linearGradient>
+
+    <!-- Bevel Highlight -->
+    <linearGradient id="bevelGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff8598" />
+      <stop offset="100%" stop-color="#ff2647" />
+    </linearGradient>
+
+    <!-- Glow Filter -->
+    <filter id="crimsonGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="3.5" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+
+    <radialGradient id="eyeGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="30%" stop-color="#ff4766" />
+      <stop offset="70%" stop-color="#ef4444" stop-opacity="0.8" />
+      <stop offset="100%" stop-color="#ef4444" stop-opacity="0" />
+    </radialGradient>
   </defs>
-  <rect width="128" height="128" rx="24" fill="#0a0a0f"/>
-  <rect x="4" y="4" width="120" height="120" rx="20" fill="none" stroke="#ef4444" stroke-width="2" opacity="0.3"/>
-  <!-- Hexagonal AI head -->
-  <polygon points="64,24 96,44 96,84 64,104 32,84 32,44" fill="url(#g)" opacity="0.9"/>
-  <!-- Inner circuit lines -->
-  <line x1="64" y1="38" x2="64" y2="90" stroke="#0a0a0f" stroke-width="2" opacity="0.6"/>
-  <line x1="44" y1="52" x2="84" y2="52" stroke="#0a0a0f" stroke-width="1.5" opacity="0.5"/>
-  <line x1="44" y1="64" x2="84" y2="64" stroke="#0a0a0f" stroke-width="1.5" opacity="0.5"/>
-  <line x1="44" y1="76" x2="84" y2="76" stroke="#0a0a0f" stroke-width="1.5" opacity="0.5"/>
-  <!-- Eye -->
-  <circle cx="64" cy="62" r="6" fill="#0a0a0f"/>
-  <!-- Pulses -->
-  <circle cx="64" cy="24" r="3" fill="#ef4444">
-    <animate attributeName="opacity" values="1;0.3;1" dur="2s" repeatCount="indefinite"/>
-  </circle>
-  <circle cx="64" cy="104" r="3" fill="#ef4444">
-    <animate attributeName="opacity" values="0.3;1;0.3" dur="2s" repeatCount="indefinite"/>
-  </circle>
+
+  <!-- Ambient Outer Glow -->
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="none" stroke="#ef4444" stroke-width="6" opacity="0.25" filter="url(#crimsonGlow)" />
+
+  <!-- Main Squircle Shield Badge -->
+  <rect x="6" y="6" width="116" height="116" rx="26" fill="url(#bgGrad)" stroke="url(#neonRim)" stroke-width="2.5" />
+
+  <!-- Inner Tech Track Line -->
+  <rect x="10" y="10" width="108" height="108" rx="22" fill="none" stroke="#ff2e4c" stroke-width="0.8" opacity="0.3" />
+
+  <!-- Corner Tech Notches -->
+  <polygon points="64,8 68,11 60,11" fill="#ff3b56" opacity="0.9" />
+  <polygon points="64,120 68,117 60,117" fill="#ff3b56" opacity="0.9" />
+
+  <!-- Background Cyber Circuit Details -->
+  <path d="M 22 34 L 38 34 L 46 42" stroke="#ff2e4c" stroke-width="0.8" opacity="0.2" fill="none" />
+  <path d="M 106 34 L 90 34 L 82 42" stroke="#ff2e4c" stroke-width="0.8" opacity="0.2" fill="none" />
+  <circle cx="22" cy="34" r="1.5" fill="#ff3b56" opacity="0.4" />
+  <circle cx="106" cy="34" r="1.5" fill="#ff3b56" opacity="0.4" />
+
+  <!-- Stylized Cybernetic "U" Emblem Frame -->
+  <g filter="url(#crimsonGlow)">
+    <!-- Left Wing/Arm -->
+    <path d="M 32 25 L 43 25 L 43 78 L 64 100 L 64 89 L 43 68 L 43 36 L 32 25 Z" fill="url(#bladeGrad)" />
+    <!-- Right Wing/Arm -->
+    <path d="M 96 25 L 85 25 L 85 78 L 64 100 L 64 89 L 85 68 L 85 36 L 96 25 Z" fill="url(#bladeGrad)" />
+  </g>
+
+  <!-- Left & Right Wing Chamfer Highlights -->
+  <path d="M 32 25 L 43 25 L 43 78 L 64 100" fill="none" stroke="url(#bevelGrad)" stroke-width="1.2" />
+  <path d="M 96 25 L 85 25 L 85 78 L 64 100" fill="none" stroke="url(#bevelGrad)" stroke-width="1.2" />
+
+  <!-- Central Hexagonal AI Core Plate -->
+  <polygon points="64,40 78,48 78,64 64,72 50,64 50,48" fill="#111222" stroke="#ff3b56" stroke-width="1.5" />
+
+  <!-- Horizontal Laser Visor Slit -->
+  <line x1="28" y1="56" x2="100" y2="56" stroke="#ff2e4c" stroke-width="1" opacity="0.5" />
+  <line x1="42" y1="56" x2="86" y2="56" stroke="#ffffff" stroke-width="1.5" opacity="0.9" />
+
+  <!-- Piercing White-Hot Core / Eye -->
+  <circle cx="64" cy="56" r="12" fill="url(#eyeGlow)" />
+  <circle cx="64" cy="56" r="5" fill="#ff2e4c" />
+  <circle cx="64" cy="56" r="2" fill="#ffffff" />
+
+  <!-- Vertical Micro Core Line -->
+  <line x1="64" y1="42" x2="64" y2="49" stroke="#ff3b56" stroke-width="1" opacity="0.8" />
+  <line x1="64" y1="63" x2="64" y2="70" stroke="#ff3b56" stroke-width="1" opacity="0.8" />
 </svg>

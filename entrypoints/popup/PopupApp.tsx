@@ -1,234 +1,209 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import UltronHeader from '../../src/components/UltronHeader';
+import { Zap, Mic, Shield } from 'lucide-react';
+import UltronHeader, { type Tab } from '../../src/components/UltronHeader';
 import UltronChat from '../../src/components/UltronChat';
 import UltronTasks from '../../src/components/UltronTasks';
 import UltronData from '../../src/components/UltronData';
+import UltronDashboard from '../../src/components/UltronDashboard';
 import UltronCore3D, { type CoreState } from '../../src/components/UltronCore3D';
-import { Cpu, Zap, Radio, Activity } from 'lucide-react';
+import { getFastChatEnabled, setFastChatEnabled } from '../../src/services/ollamaService';
+import { emitUltronEvent, onUltronEvent } from '../../src/services/internalBus';
+import { getPrivacyModeEnabled, setPrivacyModeEnabled, isIncognitoContext } from '../../src/services/privacyService';
 
-type Tab = 'chat' | 'tasks' | 'data';
-
-const tabVariants = {
-  initial: { opacity: 0, y: 8, scale: 0.98 },
-  animate: { opacity: 1, y: 0, scale: 1, transition: { duration: 0.25, ease: 'easeOut' } },
-  exit: { opacity: 0, y: -8, scale: 0.98, transition: { duration: 0.15 } },
+const TAB_MAP: Record<Tab, React.ComponentType> = {
+  chat: UltronChat,
+  tasks: UltronTasks,
+  data: UltronData,
+  system: UltronDashboard,
 };
 
-/* ─── HUD Status Line ─────────────────────────────────────────────── */
-
-function HudStatusLine({ coreState }: { coreState: CoreState }) {
+function HudStatusLine({ coreState, onMicClick }: { coreState: CoreState; onMicClick: () => void }) {
   const [time, setTime] = useState('');
+  const [fastMode, setFastMode] = useState<boolean>(() => getFastChatEnabled());
+  const [privacyMode, setPrivacyMode] = useState(false);
+  const incognitoActive = isIncognitoContext();
 
   useEffect(() => {
-    const update = () => {
-      const now = new Date();
-      setTime(now.toLocaleTimeString('en-US', { hour12: false }));
+    const fn = () => setTime(new Date().toLocaleTimeString('en-US', { hour12: false }));
+    fn();
+    const id = setInterval(fn, 1000);
+    void getPrivacyModeEnabled().then(setPrivacyMode);
+    const offFastSync = onUltronEvent<boolean>('ultron-fast-changed', (val) => {
+      if (typeof val === 'boolean') setFastMode(val);
+    });
+    const offPrivacySync = onUltronEvent<boolean>('ultron-privacy-changed', (val) => {
+      if (typeof val === 'boolean') setPrivacyMode(val);
+    });
+    return () => {
+      clearInterval(id);
+      offFastSync();
+      offPrivacySync();
     };
-    update();
-    const id = setInterval(update, 1000);
-    return () => clearInterval(id);
   }, []);
 
-  const statusLabels: Record<CoreState, string> = {
-    idle: 'STANDBY',
-    thinking: 'PROCESSING',
-    responding: 'ACTIVE',
-    alert: 'ALERT',
-  };
-
-  const statusColor: Record<CoreState, string> = {
-    idle: 'text-[oklch(0.50_0.15_25)]',
-    thinking: 'text-[oklch(0.60_0.22_40)]',
-    responding: 'text-[oklch(0.65_0.26_25)]',
-    alert: 'text-[oklch(0.65_0.28_15)]',
-  };
+  const stateCfg = {
+    idle: { color: 'text-[oklch(0.55_0.15_150)]', bg: 'bg-[oklch(0.55_0.15_150)]', label: 'STANDBY' },
+    thinking: { color: 'text-[oklch(0.70_0.20_60)]', bg: 'bg-[oklch(0.70_0.20_60)]', label: 'THINKING' },
+    responding: { color: 'text-[oklch(0.65_0.26_25)]', bg: 'bg-[oklch(0.65_0.26_25)]', label: 'ACTIVE' },
+    alert: { color: 'text-[oklch(0.65_0.30_20)]', bg: 'bg-[oklch(0.65_0.30_20)]', label: 'ALERT' },
+  }[coreState] || { color: 'text-[oklch(0.55_0.15_150)]', bg: 'bg-[oklch(0.55_0.15_150)]', label: 'STANDBY' };
 
   return (
-    <div className="absolute bottom-3 left-0 right-0 z-30 flex items-center justify-between px-5 text-[10px] font-medium tracking-[0.15em]">
-      <div className="flex items-center gap-4">
-        <span className="text-[oklch(0.35_0.02_260)]">{time}</span>
-        <span className="flex items-center gap-2">
-          <span className={`w-2 h-2 rounded-full ${coreState === 'responding' ? 'bg-[oklch(0.65_0.26_25)] animate-pulse shadow-[0_0_6px_oklch(0.65_0.26_25/0.6)]' : coreState === 'thinking' ? 'bg-[oklch(0.60_0.22_40)] animate-pulse shadow-[0_0_6px_oklch(0.60_0.22_40/0.6)]' : 'bg-[oklch(0.40_0.05_25)]'}`} />
-          <span className={statusColor[coreState]}>{statusLabels[coreState]}</span>
-        </span>
+    <footer className="relative z-30 flex items-center justify-between px-3.5 py-1.5 bg-[#05050c]/90 border-t border-[oklch(0.60_0.24_25/0.2)] text-[9px] font-mono select-none">
+      <span className="text-[oklch(0.45_0.02_260)]">{time}</span>
+      <div className="flex items-center gap-2.5">
+        <button
+          onClick={() => {
+            const next = setFastChatEnabled(!fastMode);
+            setFastMode(next);
+            emitUltronEvent('ultron-fast-changed', next);
+          }}
+          className={`flex items-center gap-0.5 cursor-pointer ${fastMode ? 'text-[oklch(0.78_0.20_145)] font-bold' : 'text-[oklch(0.50_0.02_260)] hover:text-white'}`}
+          title="Toggle fast browsing and concise chat mode"
+        >
+          <Zap className="w-2.5 h-2.5" /> FAST:{fastMode ? 'ON' : 'OFF'}
+        </button>
+        <button
+          onClick={async () => {
+            const next = await setPrivacyModeEnabled(!privacyMode);
+            setPrivacyMode(next);
+            emitUltronEvent('ultron-privacy-changed', next);
+            if (next) emitUltronEvent('ultron-monitoring-paused');
+          }}
+          className={`flex items-center gap-0.5 cursor-pointer ${privacyMode || incognitoActive ? 'text-[oklch(0.75_0.18_160)] font-bold' : 'text-[oklch(0.50_0.02_260)] hover:text-white'}`}
+          title={incognitoActive ? 'Incognito protection active' : 'Toggle Strict Privacy Mode'}
+        >
+          <Shield className="w-2.5 h-2.5" /> PRIV:{privacyMode || incognitoActive ? 'ON' : 'STD'}
+        </button>
+        <button
+          onClick={onMicClick}
+          className="flex items-center gap-0.5 text-[oklch(0.65_0.26_25)] hover:text-white cursor-pointer"
+          title="Voice command / Speak to ULTRON"
+        >
+          <Mic className="w-2.5 h-2.5" /> MIC
+        </button>
+        <div className={`flex items-center gap-1.5 ${stateCfg.color}`}>
+          <span className={`w-1.5 h-1.5 rounded-full ${stateCfg.bg} animate-pulse`} />
+          <span className="font-semibold tracking-wider">{stateCfg.label}</span>
+        </div>
       </div>
-      <div className="flex items-center gap-4">
-        <span className="text-[oklch(0.35_0.02_260)]">SYS.OK</span>
-        <span className="text-[oklch(0.35_0.02_260)]">CORE:0.87</span>
-      </div>
-    </div>
+      <span className="text-[oklch(0.45_0.02_260)] tracking-wider">ULTRON.OS</span>
+    </footer>
   );
 }
 
-/* ─── HUD Corner Decorations ──────────────────────────────────────── */
-
-function HudCorners() {
-  return (
-    <>
-      {/* Top-left corner */}
-      <div className="absolute top-0 left-0 w-10 h-10 z-20 pointer-events-none">
-        <div className="absolute top-0 left-0 w-5 h-[1px] bg-[oklch(0.60_0.24_25/0.4)]" />
-        <div className="absolute top-0 left-0 w-[1px] h-5 bg-[oklch(0.60_0.24_25/0.4)]" />
-      </div>
-      {/* Top-right corner */}
-      <div className="absolute top-0 right-0 w-10 h-10 z-20 pointer-events-none">
-        <div className="absolute top-0 right-0 w-5 h-[1px] bg-[oklch(0.60_0.24_25/0.4)]" />
-        <div className="absolute top-0 right-0 w-[1px] h-5 bg-[oklch(0.60_0.24_25/0.4)]" />
-      </div>
-      {/* Bottom-left corner */}
-      <div className="absolute bottom-10 left-0 w-10 h-10 z-20 pointer-events-none">
-        <div className="absolute bottom-0 left-0 w-5 h-[1px] bg-[oklch(0.60_0.24_25/0.4)]" />
-        <div className="absolute bottom-0 left-0 w-[1px] h-5 bg-[oklch(0.60_0.24_25/0.4)]" />
-      </div>
-      {/* Bottom-right corner */}
-      <div className="absolute bottom-10 right-0 w-10 h-10 z-20 pointer-events-none">
-        <div className="absolute bottom-0 right-0 w-5 h-[1px] bg-[oklch(0.60_0.24_25/0.4)]" />
-        <div className="absolute bottom-0 right-0 w-[1px] h-5 bg-[oklch(0.60_0.24_25/0.4)]" />
-      </div>
-    </>
-  );
-}
-
-/* ─── Main Popup ──────────────────────────────────────────────────── */
-
-const POPUP_W = 480;
-const POPUP_H = 620;
-
-export default function PopupApp() {
+export default function PopupApp({ isSidePanel = false }: { isSidePanel?: boolean }) {
   const [activeTab, setActiveTab] = useState<Tab>('chat');
+  const [minimized, setMinimized] = useState(false);
   const [coreState, setCoreState] = useState<CoreState>('idle');
-  const [coreBurst, setCoreBurst] = useState(0); // incremented on logo click
+  const [coreBurst, setCoreBurst] = useState(0);
   const [mouse, setMouse] = useState({ x: 0, y: 0 });
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Track mouse for 3D parallax
+  useEffect(() => {
+    if (isSidePanel) return;
+    const h = minimized ? '54px' : '600px';
+    document.documentElement.style.height = h;
+    document.body.style.height = h;
+    const root = document.getElementById('root');
+    if (root) root.style.height = h;
+  }, [minimized, isSidePanel]);
+
+  const openSidePanel = useCallback(async () => {
+    try {
+      const sp = (chrome as any).sidePanel;
+      if (sp?.open && chrome.windows?.getCurrent) {
+        const win = await chrome.windows.getCurrent();
+        if (win?.id) {
+          await sp.open({ windowId: win.id });
+          window.close();
+        }
+      }
+    } catch {}
+  }, []);
+
   const handleMouseMove = useCallback((e: React.MouseEvent) => {
     if (!containerRef.current) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    setMouse({
-      x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
-      y: -((e.clientY - rect.top) / rect.height) * 2 + 1,
-    });
+    const r = containerRef.current.getBoundingClientRect();
+    setMouse({ x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 });
   }, []);
 
-  const handleTabChange = useCallback((tab: Tab) => {
-    setActiveTab(tab);
-  }, []);
-
-  // Logo click → trigger core pulse
-  const handleLogoClick = useCallback(() => {
-    setCoreBurst((prev) => prev + 1);
-    setCoreState('responding');
-    setTimeout(() => setCoreState('idle'), 1200);
-  }, []);
-
-  // Core area click → also trigger burst
-  const handleCoreClick = useCallback(() => {
-    setCoreBurst((prev) => prev + 1);
-  }, []);
-
-  // Expose core state setter to child components via a simple event
   useEffect(() => {
-    const handler = (e: CustomEvent<CoreState>) => setCoreState(e.detail);
-    window.addEventListener('ultron-core-state' as any, handler as any);
-    return () => window.removeEventListener('ultron-core-state' as any, handler as any);
+    const offState = onUltronEvent<CoreState>('ultron-core-state', (st) => {
+      if (st) setCoreState(st);
+    });
+    const offMin = onUltronEvent('ultron-minimize', () => setMinimized((m) => !m));
+    return () => {
+      offState();
+      offMin();
+    };
   }, []);
+
+  const ActiveComponent = TAB_MAP[activeTab];
 
   return (
     <div
       ref={containerRef}
       onMouseMove={handleMouseMove}
-      className="flex flex-col overflow-hidden relative bg-[#06060d] select-none"
-      style={{ width: POPUP_W, height: POPUP_H }}
+      className={`flex flex-col ${
+        minimized
+          ? isSidePanel ? 'w-full h-[54px] min-w-[340px]' : 'w-[440px] h-[54px]'
+          : isSidePanel ? 'w-full h-screen min-w-[340px]' : 'w-[440px] h-[600px]'
+      } overflow-hidden relative bg-[#06060e] text-[oklch(0.92_0.01_20)] font-sans transition-all duration-150`}
     >
-      {/* ── 3D Core Background — clickable ── */}
-      <div
-        className="absolute inset-0 z-0 cursor-pointer"
-        onClick={handleCoreClick}
-        aria-hidden="true"
-      >
+      {/* 3D Core Ambient Background */}
+      <div className="absolute inset-0 z-0 pointer-events-none opacity-25">
         <UltronCore3D state={coreState} mouse={mouse} burstTrigger={coreBurst} />
       </div>
 
-      {/* ── Ambient background gradients ── */}
-      <div className="absolute inset-0 z-[1] pointer-events-none">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_40%_35%_at_50%_45%,transparent_25%,#06060d_80%)]" />
-        {/* Extra neon vignette */}
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_50%_at_50%_50%,oklch(0.60_0.24_25/0.04)_0%,transparent_60%)]" />
-      </div>
+      {/* Cyber Grid & Vignette Overlay */}
+      <div className="absolute inset-0 z-[1] pointer-events-none bg-[radial-gradient(ellipse_80%_60%_at_50%_30%,oklch(0.60_0.24_25/0.05)_0%,#06060e_85%)]" />
 
-      {/* ── HUD Corner brackets ── */}
-      <HudCorners />
+      {/* Header */}
+      <UltronHeader
+        activeTab={activeTab}
+        onTabChange={(tab) => { setActiveTab(tab); setMinimized(false); }}
+        minimized={minimized}
+        onMinimize={() => setMinimized((m) => !m)}
+        onOpenSidePanel={!isSidePanel && typeof chrome !== 'undefined' && Boolean((chrome as any).sidePanel) ? openSidePanel : undefined}
+        onLogoClick={() => {
+          setMinimized(false);
+          setCoreBurst((p) => p + 1);
+          setCoreState('responding');
+          setTimeout(() => setCoreState('idle'), 1200);
+        }}
+      />
 
-      {/* ── Header ── */}
-      <div className="relative z-20">
-        <UltronHeader
-          activeTab={activeTab}
-          onTabChange={handleTabChange}
-          onLogoClick={handleLogoClick}
-        />
-      </div>
+      {/* Main Content Area */}
+      {!minimized && (
+        <>
+          <main className="flex-1 min-h-0 flex flex-col relative z-10 overflow-hidden">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeTab}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.18 }}
+                className="flex-1 min-h-0 flex flex-col overflow-hidden"
+              >
+                <ActiveComponent />
+              </motion.div>
+            </AnimatePresence>
+          </main>
 
-      {/* ── Content (glass panels) ── */}
-      <main className="flex-1 pt-16 pb-10 flex flex-col relative z-10">
-        <AnimatePresence mode="wait">
-          {activeTab === 'chat' && (
-            <motion.div
-              key="chat"
-              variants={tabVariants}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="flex-1 flex flex-col"
-            >
-              <UltronChat />
-            </motion.div>
-          )}
-
-          {activeTab === 'tasks' && (
-            <motion.div
-              key="tasks"
-              variants={tabVariants}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="flex-1 flex flex-col"
-            >
-              <UltronTasks />
-            </motion.div>
-          )}
-
-          {activeTab === 'data' && (
-            <motion.div
-              key="data"
-              variants={tabVariants}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="flex-1 flex flex-col"
-            >
-              <UltronData />
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </main>
-
-      {/* ── HUD Status Line ── */}
-      <HudStatusLine coreState={coreState} />
-
-      {/* ── Scanning line effect ── */}
-      <div
-        className="absolute inset-0 z-[2] pointer-events-none overflow-hidden"
-        aria-hidden="true"
-      >
-        <div
-          className="absolute left-0 right-0 h-[1px] bg-[oklch(0.60_0.24_25/0.08)]"
-          style={{
-            animation: 'scanDown 4s linear infinite',
-          }}
-        />
-      </div>
+          {/* Status Footer */}
+          <HudStatusLine
+            coreState={coreState}
+            onMicClick={() => {
+              setActiveTab('chat');
+              setMinimized(false);
+              setTimeout(() => emitUltronEvent('ultron-toggle-mic'), 80);
+            }}
+          />
+        </>
+      )}
     </div>
   );
 }

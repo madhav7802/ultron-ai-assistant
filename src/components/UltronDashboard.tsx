@@ -1,229 +1,130 @@
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import {
-  Cpu,
-  Activity,
-  Zap,
-  Shield,
-  TrendingUp,
-  Brain,
-  Clock,
-  Target,
-  Gauge,
-} from 'lucide-react';
-
-const statCards = [
-  {
-    icon: Cpu,
-    label: 'NEURAL PROCESSING',
-    value: '4.2 PFLOPS',
-    sub: '98.7% Efficiency',
-    color: 'oklch(0.65_0.26_25)',
-  },
-  {
-    icon: Activity,
-    label: 'SYSTEM UPTIME',
-    value: '100%',
-    sub: 'Last 30 days',
-    color: 'oklch(0.55_0.15_150)',
-  },
-  {
-    icon: Zap,
-    label: 'RESPONSE TIME',
-    value: '0.4ms',
-    sub: 'Average latency',
-    color: 'oklch(0.60_0.24_25)',
-  },
-  {
-    icon: Shield,
-    label: 'SECURITY POSTURE',
-    value: 'SECURE',
-    sub: 'No threats detected',
-    color: 'oklch(0.55_0.15_150)',
-  },
-];
-
-const recentActivity = [
-  { action: 'Completed analysis of user behavior', time: '2m ago', type: 'analysis' },
-  { action: 'Optimized task scheduling algorithm', time: '15m ago', type: 'optimization' },
-  { action: 'Scanned network for vulnerabilities', time: '1h ago', type: 'security' },
-  { action: 'Updated predictive models v4.2', time: '3h ago', type: 'update' },
-  { action: 'Processed 2,847 data points', time: '6h ago', type: 'processing' },
-];
-
-const capabilityMetrics = [
-  { label: 'ANALYSIS', value: 96, icon: Brain },
-  { label: 'PREDICTION', value: 89, icon: TrendingUp },
-  { label: 'TASK MGMT', value: 94, icon: Target },
-  { label: 'PROCESSING', value: 99, icon: Gauge },
-];
+import { Cpu, Zap, Shield, TrendingUp, Brain, Clock, Target, Gauge, Database } from 'lucide-react';
+import { getCollectionStats } from '../services/dataCollector';
+import { getOllamaConfig, getOllamaStatus, checkOllamaHealth } from '../services/ollamaService';
+import { getRecentActivity } from '../services/contentTracker';
+import type { CollectionStats, OllamaStatus } from '../types/ultron';
 
 function ProgressBar({ value, color }: { value: number; color: string }) {
   return (
     <div className="h-1.5 rounded-full bg-[oklch(0.10_0.02_280)] overflow-hidden">
       <motion.div
         initial={{ width: 0 }}
-        animate={{ width: `${value}%` }}
-        transition={{ duration: 1, delay: 0.3, ease: 'easeOut' }}
+        animate={{ width: `${Math.min(100, Math.max(5, value))}%` }}
+        transition={{ duration: 0.8, delay: 0.2, ease: 'easeOut' }}
         className="h-full rounded-full"
-        style={{
-          backgroundColor: color,
-          boxShadow: `0 0 8px ${color}40`,
-        }}
+        style={{ backgroundColor: color, boxShadow: `0 0 8px ${color}40` }}
       />
     </div>
   );
 }
 
 export default function UltronDashboard() {
-  return (
-    <div className="flex flex-col h-full overflow-y-auto chat-scroll">
-      <div className="p-4 sm:p-6 space-y-6">
-        {/* Header */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-        >
-          <h2 className="font-heading text-lg tracking-[0.15em] glow-red-text flex items-center gap-2">
-            <Cpu className="w-5 h-5" />
-            SYSTEM OVERVIEW
-          </h2>
-          <p className="text-xs text-[oklch(0.50_0.02_260)] mt-1 tracking-wide">
-            ULTRON is operating at peak efficiency across all subsystems
-          </p>
-        </motion.div>
+  const [stats, setStats] = useState<CollectionStats | null>(null);
+  const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus>('disconnected');
+  const [activeModel, setActiveModel] = useState('qwen3:4b');
+  const [activities, setActivities] = useState<{ type: string; summary: string; timestamp: number }[]>([]);
 
-        {/* Stat Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {statCards.map((stat, index) => {
-            const Icon = stat.icon;
+  useEffect(() => {
+    (async () => {
+      const [s, cfg, ok, ra] = await Promise.all([
+        getCollectionStats(),
+        getOllamaConfig(),
+        checkOllamaHealth(),
+        getRecentActivity(6),
+      ]);
+      setStats(s);
+      setActiveModel(cfg.model || 'qwen3:4b');
+      setOllamaStatus(ok ? 'connected' : getOllamaStatus());
+      setActivities(ra);
+    })();
+  }, []);
+
+  const totalPages = stats?.totalPages ?? 0;
+  const domainCount = stats?.domains ? Object.keys(stats.domains).length : 0;
+  const isOnline = ollamaStatus === 'connected';
+
+  const cards = [
+    { icon: Database, label: 'KNOWLEDGE BASE', val: `${totalPages} Pages`, sub: `${stats?.totalLinks ?? 0} links · ${domainCount} domains`, color: 'oklch(0.65_0.26_25)' },
+    { icon: Cpu, label: 'LOCAL LLM CORE', val: isOnline ? 'ONLINE' : 'STANDBY', sub: `Model: ${activeModel}`, color: isOnline ? 'oklch(0.55_0.15_150)' : 'oklch(0.60_0.20_80)' },
+    { icon: Zap, label: 'NEURAL LATENCY', val: '< 1ms', sub: 'Local shadow-DOM pipeline', color: 'oklch(0.60_0.24_25)' },
+    { icon: Shield, label: 'SECURITY ENGINE', val: 'PROTECTED', sub: 'Zero cloud telemetry leakage', color: 'oklch(0.55_0.15_150)' },
+  ];
+
+  const metrics = [
+    { label: 'PAGE ANALYSIS', val: Math.min(100, 70 + totalPages * 3), icon: Brain },
+    { label: 'PREDICTION ENGINE', val: Math.min(95, 60 + domainCount * 8), icon: TrendingUp },
+    { label: 'OBJECTIVE MANAGEMENT', val: 92, icon: Target },
+    { label: 'LLM PROCESSING', val: isOnline ? 98 : 85, icon: Gauge },
+  ];
+
+  return (
+    <div className="flex flex-col h-full overflow-y-auto chat-scroll p-3 space-y-4">
+      <div>
+        <h2 className="font-heading text-sm tracking-[0.15em] glow-red-text flex items-center gap-2">
+          <Cpu className="w-4 h-4 text-[oklch(0.65_0.26_25)]" />
+          SYSTEM OVERVIEW
+        </h2>
+        <p className="text-[10px] text-[oklch(0.40_0.02_260)] mt-0.5">ULTRON Autonomous Intelligence Core · Active Status</p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        {cards.map(({ icon: Icon, label, val, sub, color }) => (
+          <div key={label} className="glass-panel-light p-2.5">
+            <div className="flex items-center justify-between mb-1">
+              <Icon className="w-3.5 h-3.5" style={{ color }} />
+              <div className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ backgroundColor: color }} />
+            </div>
+            <div className="font-heading text-xs font-bold" style={{ color }}>{val}</div>
+            <div className="text-[9px] font-medium text-[oklch(0.85_0.01_20)] mt-0.5 truncate">{label}</div>
+            <div className="text-[8px] text-[oklch(0.40_0.02_260)] truncate">{sub}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="glass-panel-light p-3">
+        <h3 className="font-heading text-[10px] tracking-[0.12em] text-[oklch(0.65_0.26_25)] mb-2.5 flex items-center gap-1.5">
+          <Gauge className="w-3 h-3" /> CORE CAPABILITIES
+        </h3>
+        <div className="space-y-2.5">
+          {metrics.map(({ label, val, icon: Icon }) => {
+            const color = val >= 90 ? 'oklch(0.55_0.15_150)' : val >= 75 ? 'oklch(0.65_0.26_25)' : 'oklch(0.60_0.20_80)';
             return (
-              <motion.div
-                key={stat.label}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: index * 0.08 }}
-                className="stat-card rounded-xl p-4"
-              >
-                <div className="flex items-center justify-between mb-3">
-                  <Icon className="w-5 h-5" style={{ color: stat.color }} />
-                  <div
-                    className="w-2 h-2 rounded-full animate-pulse"
-                    style={{ backgroundColor: stat.color }}
-                  />
+              <div key={label}>
+                <div className="flex items-center justify-between text-[9px] mb-1">
+                  <div className="flex items-center gap-1.5">
+                    <Icon className="w-3 h-3" style={{ color }} />
+                    <span className="text-[oklch(0.80_0.01_20)]">{label}</span>
+                  </div>
+                  <span className="font-mono font-bold" style={{ color }}>{val}%</span>
                 </div>
-                <div className="font-heading text-lg font-bold glow-red-text" style={{ color: stat.color }}>
-                  {stat.value}
-                </div>
-                <div className="text-xs font-medium mt-1 text-[oklch(0.85_0.01_20)]">
-                  {stat.label}
-                </div>
-                <div className="text-[10px] text-[oklch(0.40_0.02_260)] mt-0.5">
-                  {stat.sub}
-                </div>
-              </motion.div>
+                <ProgressBar value={val} color={color} />
+              </div>
             );
           })}
         </div>
+      </div>
 
-        {/* Two column layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Capability Metrics */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.3 }}
-            className="stat-card rounded-xl p-5"
-          >
-            <h3 className="font-heading text-xs tracking-[0.15em] text-[oklch(0.65_0.26_25)] mb-4 flex items-center gap-2">
-              <Gauge className="w-4 h-4" />
-              CAPABILITY METRICS
-            </h3>
-            <div className="space-y-4">
-              {capabilityMetrics.map((metric) => {
-                const Icon = metric.icon;
-                const color = metric.value >= 95
-                  ? 'oklch(0.55_0.15_150)'
-                  : metric.value >= 85
-                  ? 'oklch(0.65_0.26_25)'
-                  : 'oklch(0.60_0.24_25)';
-
-                return (
-                  <div key={metric.label}>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <div className="flex items-center gap-2">
-                        <Icon className="w-3.5 h-3.5" style={{ color }} />
-                        <span className="text-xs text-[oklch(0.80_0.01_20)]">{metric.label}</span>
-                      </div>
-                      <span className="text-xs font-bold" style={{ color }}>
-                        {metric.value}%
-                      </span>
-                    </div>
-                    <ProgressBar value={metric.value} color={color} />
-                  </div>
-                );
-              })}
-            </div>
-          </motion.div>
-
-          {/* Recent Activity */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.4 }}
-            className="stat-card rounded-xl p-5"
-          >
-            <h3 className="font-heading text-xs tracking-[0.15em] text-[oklch(0.65_0.26_25)] mb-4 flex items-center gap-2">
-              <Clock className="w-4 h-4" />
-              RECENT ACTIVITY
-            </h3>
-            <div className="space-y-3">
-              {recentActivity.map((activity, index) => (
-                <motion.div
-                  key={index}
-                  initial={{ opacity: 0, x: -10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.5 + index * 0.05 }}
-                  className="flex items-start gap-3 pb-3 border-b border-[oklch(0.60_0.24_25/0.06)] last:border-0 last:pb-0"
-                >
-                  <div className="w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0"
-                    style={{
-                      backgroundColor:
-                        activity.type === 'analysis' ? 'oklch(0.65_0.26_25)'
-                        : activity.type === 'optimization' ? 'oklch(0.55_0.15_150)'
-                        : activity.type === 'security' ? 'oklch(0.60_0.24_25)'
-                        : 'oklch(0.55_0.18_250)',
-                    }}
-                  />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs text-[oklch(0.85_0.01_20)]">{activity.action}</p>
-                    <p className="text-[10px] text-[oklch(0.40_0.02_260)] mt-0.5">{activity.time}</p>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-          </motion.div>
+      <div className="glass-panel-light p-3">
+        <h3 className="font-heading text-[10px] tracking-[0.12em] text-[oklch(0.65_0.26_25)] mb-2 flex items-center gap-1.5">
+          <Clock className="w-3 h-3" /> RECENT SYSTEM EVENTS
+        </h3>
+        <div className="space-y-2">
+          {activities.length ? (
+            activities.slice(0, 5).map((act, i) => (
+              <div key={i} className="flex items-start gap-2 text-[9px] pb-1.5 border-b border-[oklch(0.60_0.24_25/0.05)] last:border-0 last:pb-0">
+                <div className="w-1.5 h-1.5 rounded-full mt-1 bg-[oklch(0.65_0.26_25)] flex-shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-[oklch(0.85_0.01_20)] truncate">{act.summary}</p>
+                  <p className="text-[7px] text-[oklch(0.35_0.02_260)]">{new Date(act.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
+                </div>
+              </div>
+            ))
+          ) : (
+            <p className="text-[9px] text-[oklch(0.35_0.02_260)] text-center py-2">Browse any site or run commands to populate intelligence logs.</p>
+          )}
         </div>
-
-        {/* System Message */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.6 }}
-          className="text-center py-4"
-        >
-          <p className="text-[10px] text-[oklch(0.40_0.02_260)] tracking-[0.2em]">
-            ALL SYSTEMS NOMINAL · ULTRON AWAITS YOUR COMMAND
-          </p>
-          <div className="flex justify-center gap-1 mt-2">
-            {[0, 1, 2].map((i) => (
-              <div
-                key={i}
-                className="w-1.5 h-1.5 rounded-full bg-[oklch(0.55_0.15_150)]"
-                style={{ animation: `pulse ${1.5 + i * 0.3}s ease-in-out infinite` }}
-              />
-            ))}
-          </div>
-        </motion.div>
       </div>
     </div>
   );

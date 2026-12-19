@@ -1,312 +1,191 @@
 import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import {
-  Database, Globe, Link, FileText, Trash2, RefreshCw, Search,
-  ExternalLink, Layers, Hash, Activity, Cpu, Clock,
-} from 'lucide-react';
-import type { CollectionStats, PageData } from '../types/ultron';
-import { getAllPages, getCollectionStats, clearAllData, searchPages } from '../services/dataCollector';
-import { searchWeb } from '../services/searchService';
+import { Database, Globe, Link, FileText, Trash2, RefreshCw, Search, ExternalLink, Layers, Hash, Cpu, Download, X } from 'lucide-react';
+import type { CollectionStats, PageData, PageSearchResult } from '../types/ultron';
+import { getAllPages, getCollectionStats, clearAllData, searchPagesDetailed } from '../services/dataCollector';
+import { searchViaBackground } from '../services/searchService';
+import { onUltronEvent } from '../services/internalBus';
 
-interface UltronDataProps {
-  compact?: boolean;
-}
-
-export default function UltronData({ compact }: UltronDataProps) {
+export default function UltronData() {
   const [stats, setStats] = useState<CollectionStats | null>(null);
   const [pages, setPages] = useState<PageData[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<PageData[] | null>(null);
+  const [searchResults, setSearchResults] = useState<PageSearchResult[] | null>(null);
   const [selectedPage, setSelectedPage] = useState<PageData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [webSearchQuery, setWebSearchQuery] = useState('');
+  const [webQuery, setWebQuery] = useState('');
   const [webResults, setWebResults] = useState<{ title: string; url: string; snippet: string }[] | null>(null);
   const [webSearching, setWebSearching] = useState(false);
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => {
+    loadData();
+    return onUltronEvent('ultron-data-erased', () => void loadData());
+  }, []);
 
   async function loadData() {
     setLoading(true);
     const [s, p] = await Promise.all([getCollectionStats(), getAllPages()]);
-    setStats(s);
-    setPages(p);
-    setLoading(false);
+    setStats(s); setPages(p); setLoading(false);
   }
 
-  const handleClear = async () => { await clearAllData(); loadData(); };
+  const handleSearch = async (queryOverride?: string) => {
+    const q = (queryOverride ?? searchQuery).trim();
+    if (!q) { setSearchResults(null); return; }
+    const res = await searchPagesDetailed(q);
+    setSearchResults(res);
+  };
 
-  const handleSearch = async () => {
-    if (!searchQuery.trim()) { setSearchResults(null); return; }
-    const results = await searchPages(searchQuery);
-    setSearchResults(results);
+  const handleDomainFilter = (domain: string) => {
+    setSearchQuery(domain);
+    handleSearch(domain);
+  };
+
+  const handleExport = () => {
+    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), stats, pages }, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = `ultron-knowledge-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleWebSearch = async () => {
-    if (!webSearchQuery.trim()) return;
+    if (!webQuery.trim()) return;
     setWebSearching(true);
-    setWebResults(null);
-    const results = await searchWeb(webSearchQuery);
-    setWebResults(results);
+    setWebResults(await searchViaBackground(webQuery));
     setWebSearching(false);
   };
 
-  const statCards = [
-    { icon: FileText, label: 'PAGES', value: stats?.totalPages ?? 0, color: 'oklch(0.65_0.26_25)' },
-    { icon: Link, label: 'LINKS', value: stats?.totalLinks ?? 0, color: 'oklch(0.55_0.15_150)' },
-    { icon: Layers, label: 'HEADINGS', value: stats?.totalHeadings ?? 0, color: 'oklch(0.55_0.18_250)' },
-    { icon: Hash, label: 'STRUCT', value: stats?.totalStructured ?? 0, color: 'oklch(0.60_0.24_25)' },
+  if (loading) return <div className="flex items-center justify-center h-full py-20"><Cpu className="w-8 h-8 text-[oklch(0.65_0.26_25)] animate-spin" /></div>;
+
+  const cards = [
+    { icon: FileText, label: 'PAGES', val: stats?.totalPages ?? 0, c: 'oklch(0.65_0.26_25)' },
+    { icon: Link, label: 'LINKS', val: stats?.totalLinks ?? 0, c: 'oklch(0.55_0.15_150)' },
+    { icon: Layers, label: 'HEADINGS', val: stats?.totalHeadings ?? 0, c: 'oklch(0.55_0.18_250)' },
+    { icon: Hash, label: 'STRUCT', val: stats?.totalStructured ?? 0, c: 'oklch(0.60_0.24_25)' },
   ];
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full py-20">
-        <div className="flex flex-col items-center gap-3">
-          <Cpu className="w-8 h-8 text-[oklch(0.65_0.26_25)] animate-spin" />
-          <p className="text-xs text-[oklch(0.35_0.02_260)] tracking-wider">LOADING DATA...</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex flex-col h-full overflow-y-auto chat-scroll">
-      <div className="p-3 space-y-3">
-        {/* Header */}
-        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
-          <h2 className="font-heading text-sm tracking-[0.15em] text-[oklch(0.85_0.01_20)] flex items-center gap-2">
-            <Database className="w-4 h-4 text-[oklch(0.65_0.26_25)]" />
-            KNOWLEDGE BASE
-          </h2>
-        </motion.div>
+    <div className="flex flex-col h-full overflow-y-auto chat-scroll p-3 space-y-3">
+      <h2 className="font-heading text-sm tracking-[0.15em] text-[oklch(0.85_0.01_20)] flex items-center gap-2">
+        <Database className="w-4 h-4 text-[oklch(0.65_0.26_25)]" /> KNOWLEDGE BASE
+      </h2>
 
-        {/* Stats Grid */}
-        <div className="grid grid-cols-4 gap-1.5">
-          {statCards.map((stat, i) => {
-            const Icon = stat.icon;
-            return (
-              <motion.div
-                key={stat.label}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: i * 0.06 }}
-                className="glass-panel-light p-2 text-center"
-              >
-                <Icon className="w-3 h-3 mx-auto mb-1" style={{ color: stat.color }} />
-                <div className="font-heading text-sm font-bold" style={{ color: stat.color }}>
-                  {typeof stat.value === 'number' ? stat.value.toLocaleString() : stat.value}
-                </div>
-                <div className="text-[8px] tracking-[0.1em] text-[oklch(0.35_0.02_260)]">{stat.label}</div>
-              </motion.div>
-            );
-          })}
+      <div className="grid grid-cols-4 gap-1.5">
+        {cards.map(({ icon: Icon, label, val, c }) => (
+          <div key={label} className="glass-panel-light p-2 text-center">
+            <Icon className="w-3 h-3 mx-auto mb-1" style={{ color: c }} />
+            <div className="font-heading text-sm font-bold" style={{ color: c }}>{val}</div>
+            <div className="text-[8px] tracking-[0.1em] text-[oklch(0.35_0.02_260)]">{label}</div>
+          </div>
+        ))}
+      </div>
+
+      {stats?.domains && Object.keys(stats.domains).length > 0 && (
+        <div className="glass-panel-light p-3">
+          <h3 className="font-heading text-[10px] tracking-[0.12em] text-[oklch(0.65_0.26_25)] mb-2 flex items-center gap-1.5"><Globe className="w-3 h-3" /> TOP DOMAINS</h3>
+          <div className="space-y-1.5">
+            {Object.entries(stats.domains).slice(0, 5).map(([dom, count], i) => (
+              <button key={dom} onClick={() => handleDomainFilter(dom)} className="flex items-center gap-2 w-full text-left p-1 rounded hover:bg-[oklch(0.60_0.24_25/0.08)] cursor-pointer">
+                <span className="text-[9px] text-[oklch(0.35_0.02_260)] w-4">{i + 1}</span>
+                <span className="text-[10px] text-[oklch(0.85_0.01_20)] flex-1 truncate">{dom}</span>
+                <span className="text-[9px] font-mono text-[oklch(0.65_0.26_25)]">{count}</span>
+              </button>
+            ))}
+          </div>
         </div>
+      )}
 
-        {/* Top Domains */}
-        {stats?.domains && Object.keys(stats.domains).length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
-            className="glass-panel-light p-3"
-          >
-            <h3 className="font-heading text-[10px] tracking-[0.12em] text-[oklch(0.65_0.26_25)] mb-2 flex items-center gap-1.5">
-              <Globe className="w-3 h-3" />
-              TOP DOMAINS
-            </h3>
-            <div className="space-y-1.5">
-              {Object.entries(stats.domains).slice(0, 5).map(([domain, count], i) => {
-                const maxCount = Math.max(...Object.values(stats.domains));
-                const pct = (count / maxCount) * 100;
-                return (
-                  <div key={domain} className="flex items-center gap-2">
-                    <span className="text-[9px] text-[oklch(0.35_0.02_260)] w-4">{i + 1}</span>
-                    <span className="text-[10px] text-[oklch(0.85_0.01_20)] flex-1 truncate">{domain}</span>
-                    <span className="text-[9px] font-mono text-[oklch(0.65_0.26_25)]">{count}</span>
-                    <div className="w-16 h-1 rounded-full bg-[oklch(0.08_0.01_260)] overflow-hidden">
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${pct}%`, backgroundColor: 'oklch(0.65_0.26_25)', boxShadow: '0 0 4px oklch(0.65_0.26_25/0.3)' }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </motion.div>
-        )}
-
-        {/* Search Local */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-          className="glass-panel-light p-3"
-        >
-          <h3 className="font-heading text-[10px] tracking-[0.12em] text-[oklch(0.65_0.26_25)] mb-2 flex items-center gap-1.5">
-            <Search className="w-3 h-3" />
-            SEARCH COLLECTED
-          </h3>
-          <div className="flex gap-1.5">
+      <div className="glass-panel-light p-3">
+        <div className="flex items-center justify-between mb-2">
+          <h3 className="font-heading text-[10px] tracking-[0.12em] text-[oklch(0.65_0.26_25)] flex items-center gap-1.5"><Search className="w-3 h-3" /> SEARCH COLLECTED</h3>
+          {searchResults && (
+            <button onClick={() => { setSearchQuery(''); setSearchResults(null); }} className="text-[8px] text-[oklch(0.40_0.02_260)] hover:text-white underline cursor-pointer">
+              Clear ({searchResults.length})
+            </button>
+          )}
+        </div>
+        <div className="flex gap-1.5">
+          <div className="relative flex-1">
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-              placeholder="Query knowledge base..."
-              className="flex-1 glass-panel-light px-2.5 py-1.5 text-[10px] text-[oklch(0.90_0.01_20)] placeholder:text-[oklch(0.30_0.02_260)] focus:outline-none focus:border-[oklch(0.60_0.24_25/0.4)]"
+              onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
+              placeholder="Query URL, title, content..."
+              className="w-full glass-panel-light px-2.5 py-1.5 text-[10px] text-[oklch(0.90_0.01_20)] placeholder:text-[oklch(0.30_0.02_260)] focus:outline-none"
             />
-            <button
-              onClick={handleSearch}
-              className="px-2.5 py-1.5 rounded-md bg-[oklch(0.60_0.24_25)] hover:bg-[oklch(0.65_0.26_25)] text-white text-[10px] font-medium transition-all duration-150 cursor-pointer active:scale-95"
-            >
-              Go
-            </button>
+            {searchQuery && <button onClick={() => { setSearchQuery(''); setSearchResults(null); }} className="absolute right-2 top-1.5 text-[oklch(0.40_0.02_260)] cursor-pointer"><X className="w-3 h-3" /></button>}
           </div>
+          <button onClick={() => handleSearch()} className="px-2.5 py-1.5 rounded-md bg-[oklch(0.60_0.24_25)] hover:bg-[oklch(0.65_0.26_25)] text-white text-[10px] cursor-pointer">Go</button>
+        </div>
 
-          {(searchResults ?? pages).length > 0 && (
-            <div className="mt-2 space-y-1 max-h-44 overflow-y-auto">
-              {(searchResults ?? pages).slice(0, 8).map((page) => (
-                <button
-                  key={page.url}
-                  onClick={() => setSelectedPage(selectedPage?.url === page.url ? null : page)}
-                  className="w-full text-left p-2 rounded-md bg-[oklch(0.60_0.24_25/0.03)] hover:bg-[oklch(0.60_0.24_25/0.06)] border border-[oklch(0.60_0.24_25/0.04)] transition-all duration-150 cursor-pointer"
-                >
-                  <div className="flex items-start gap-1.5">
-                    <FileText className="w-3 h-3 text-[oklch(0.65_0.26_25)] mt-0.5 flex-shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-[10px] font-medium text-[oklch(0.85_0.01_20)] truncate">
-                        {page.title || 'Untitled'}
-                      </p>
-                      <p className="text-[8px] text-[oklch(0.35_0.02_260)] truncate">{page.url}</p>
-                    </div>
+        <div className="mt-2 space-y-1 max-h-52 overflow-y-auto">
+          {(searchResults ? searchResults.map((r) => r.page) : pages).slice(0, 10).map((page) => (
+            <div key={page.url} className="p-2 rounded-md bg-[oklch(0.60_0.24_25/0.03)] border border-[oklch(0.60_0.24_25/0.05)]">
+              <div onClick={() => setSelectedPage(selectedPage?.url === page.url ? null : page)} className="cursor-pointer">
+                <div className="flex items-start gap-1.5">
+                  <FileText className="w-3 h-3 text-[oklch(0.65_0.26_25)] mt-0.5 flex-shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[10px] font-medium text-[oklch(0.85_0.01_20)] truncate">{page.title || 'Untitled'}</p>
+                    <p className="text-[8px] text-[oklch(0.35_0.02_260)] truncate">{page.url}</p>
                   </div>
-
-                  {selectedPage?.url === page.url && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      className="mt-2 pt-2 border-t border-[oklch(0.60_0.24_25/0.06)]"
-                    >
-                      <div className="grid grid-cols-3 gap-1 text-[8px] text-[oklch(0.35_0.02_260)] mb-1.5">
-                        <span>{page.headings.length} h</span>
-                        <span>{page.links.length} links</span>
-                        <span>{page.structuredData.length} sd</span>
-                      </div>
-                      {page.headings.filter(h => h.level <= 3).slice(0, 3).map((h, i) => (
-                        <p key={i} className="text-[8px] text-[oklch(0.50_0.10_25)]" style={{ marginLeft: `${(h.level - 1) * 6}px` }}>
-                          {h.text}
-                        </p>
-                      ))}
-                      <div className="mt-1.5 flex gap-2">
-                        <a href={page.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-[8px] text-[oklch(0.55_0.15_150)] hover:underline">
-                          <ExternalLink className="w-2 h-2" />Visit
-                        </a>
-                        <span className="text-[7px] text-[oklch(0.30_0.02_260)] ml-auto">
-                          {new Date(page.collectedAt).toLocaleString()}
-                        </span>
-                      </div>
-                    </motion.div>
-                  )}
-                </button>
-              ))}
+                </div>
+              </div>
+              {selectedPage?.url === page.url && (
+                <div className="mt-2 pt-2 border-t border-[oklch(0.60_0.24_25/0.06)] text-[8px] text-[oklch(0.35_0.02_260)] space-y-1">
+                  <div>{(page.headings || []).length} headings · {(page.links || []).length} links</div>
+                  {page.description && <p className="text-[oklch(0.70_0.01_20)]">{page.description}</p>}
+                  <a href={page.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[oklch(0.55_0.15_150)] hover:underline">
+                    <ExternalLink className="w-2.5 h-2.5" /> Visit page
+                  </a>
+                </div>
+              )}
             </div>
+          ))}
+          {searchResults && searchResults.length === 0 && (
+            <p className="text-[9px] text-center text-[oklch(0.35_0.02_260)] py-2">No collected pages match "{searchQuery}".</p>
           )}
+        </div>
+      </div>
 
-          {(searchResults ?? pages).length === 0 && (
-            <p className="mt-2 text-[9px] text-center text-[oklch(0.30_0.02_260)]">
-              No data collected. Start browsing — ULTRON is watching.
-            </p>
-          )}
-        </motion.div>
-
-        {/* Web Search */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.4 }}
-          className="glass-panel-light p-3"
-        >
-          <h3 className="font-heading text-[10px] tracking-[0.12em] text-[oklch(0.55_0.15_150)] mb-2 flex items-center gap-1.5">
-            <Globe className="w-3 h-3" />
-            WEB SEARCH
-          </h3>
-          <div className="flex gap-1.5">
-            <input
-              type="text"
-              value={webSearchQuery}
-              onChange={(e) => setWebSearchQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleWebSearch()}
-              placeholder="Search the web..."
-              className="flex-1 glass-panel-light px-2.5 py-1.5 text-[10px] text-[oklch(0.90_0.01_20)] placeholder:text-[oklch(0.30_0.02_260)] focus:outline-none focus:border-[oklch(0.55_0.15_150/0.4)]"
-            />
-            <button
-              onClick={handleWebSearch}
-              disabled={webSearching}
-              className="px-2.5 py-1.5 rounded-md bg-[oklch(0.55_0.15_150)] hover:bg-[oklch(0.60_0.20_150)] text-white text-[10px] font-medium transition-all duration-150 cursor-pointer active:scale-95 disabled:opacity-40"
-            >
-              {webSearching ? '...' : 'Go'}
-            </button>
+      <div className="glass-panel-light p-3">
+        <h3 className="font-heading text-[10px] tracking-[0.12em] text-[oklch(0.55_0.15_150)] mb-2 flex items-center gap-1.5"><Globe className="w-3 h-3" /> WEB SEARCH</h3>
+        <div className="flex gap-1.5">
+          <input
+            type="text"
+            value={webQuery}
+            onChange={(e) => setWebQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') handleWebSearch(); }}
+            placeholder="Search the web..."
+            className="flex-1 glass-panel-light px-2.5 py-1.5 text-[10px] text-[oklch(0.90_0.01_20)] placeholder:text-[oklch(0.30_0.02_260)] focus:outline-none"
+          />
+          <button onClick={handleWebSearch} disabled={webSearching} className="px-2.5 py-1.5 rounded-md bg-[oklch(0.55_0.15_150)] text-white text-[10px] cursor-pointer">
+            {webSearching ? '...' : 'Go'}
+          </button>
+        </div>
+        {webResults && (
+          <div className="mt-2 space-y-1">
+            {webResults.slice(0, 5).map((r, i) => (
+              <a key={i} href={r.url} target="_blank" rel="noopener noreferrer" className="block p-2 rounded-md bg-[oklch(0.55_0.15_150/0.03)] border border-[oklch(0.55_0.15_150/0.04)]">
+                <p className="text-[10px] font-medium text-[oklch(0.55_0.15_150)]">{r.title}</p>
+                <p className="text-[8px] text-[oklch(0.35_0.02_260)] truncate">{r.url}</p>
+                <p className="text-[9px] text-[oklch(0.70_0.01_20)] mt-0.5 line-clamp-2">{r.snippet}</p>
+              </a>
+            ))}
           </div>
-
-          {webResults && webResults.length > 0 && (
-            <div className="mt-2 space-y-1">
-              {webResults.slice(0, 5).map((r, i) => (
-                <a key={i} href={r.url} target="_blank" rel="noopener noreferrer"
-                  className="block p-2 rounded-md bg-[oklch(0.55_0.15_150/0.03)] hover:bg-[oklch(0.55_0.15_150/0.06)] border border-[oklch(0.55_0.15_150/0.04)] transition-all duration-150"
-                >
-                  <p className="text-[10px] font-medium text-[oklch(0.55_0.15_150)]">{r.title}</p>
-                  <p className="text-[8px] text-[oklch(0.35_0.02_260)] truncate">{r.url}</p>
-                  <p className="text-[9px] text-[oklch(0.70_0.01_20)] mt-0.5 line-clamp-2">{r.snippet}</p>
-                </a>
-              ))}
-            </div>
-          )}
-
-          {webResults && webResults.length === 0 && !webSearching && (
-            <p className="mt-2 text-[9px] text-center text-[oklch(0.30_0.02_260)]">No results found.</p>
-          )}
-        </motion.div>
-
-        {/* Actions */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5 }}
-          className="flex justify-between items-center"
-        >
-          <button
-            onClick={loadData}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[9px] font-medium
-              bg-[oklch(0.60_0.24_25/0.06)] hover:bg-[oklch(0.60_0.24_25/0.12)]
-              text-[oklch(0.65_0.26_25)] transition-all duration-150 cursor-pointer active:scale-95"
-          >
-            <RefreshCw className="w-3 h-3" />Refresh
-          </button>
-          <button
-            onClick={handleClear}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[9px] font-medium
-              bg-[oklch(0.60_0.24_25/0.04)] hover:bg-[oklch(0.60_0.24_25/0.10)]
-              text-[oklch(0.60_0.24_25/0.5)] hover:text-[oklch(0.60_0.24_25)]
-              transition-all duration-150 cursor-pointer active:scale-95"
-          >
-            <Trash2 className="w-3 h-3" />Clear All
-          </button>
-        </motion.div>
-
-        {/* Last collected */}
-        {stats?.lastCollectedAt && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.6 }}
-            className="text-center pb-1"
-          >
-            <p className="text-[8px] text-[oklch(0.30_0.02_260)] tracking-[0.1em] flex items-center justify-center gap-1">
-              <Clock className="w-2 h-2" />
-              LAST: {new Date(stats.lastCollectedAt).toLocaleString()}
-            </p>
-          </motion.div>
         )}
+      </div>
+
+      <div className="flex justify-between items-center gap-1.5 pt-1">
+        <div className="flex gap-1.5">
+          <button onClick={loadData} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[9px] bg-[oklch(0.60_0.24_25/0.06)] text-[oklch(0.65_0.26_25)] cursor-pointer">
+            <RefreshCw className="w-3 h-3" /> Refresh
+          </button>
+          <button onClick={handleExport} disabled={!pages.length} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[9px] bg-[oklch(0.55_0.15_150/0.08)] text-[oklch(0.55_0.15_150)] cursor-pointer">
+            <Download className="w-3 h-3" /> Export
+          </button>
+        </div>
+        <button onClick={async () => { await clearAllData(); loadData(); }} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[9px] text-[oklch(0.60_0.24_25)] cursor-pointer">
+          <Trash2 className="w-3 h-3" /> Clear
+        </button>
       </div>
     </div>
   );
