@@ -1,7 +1,7 @@
 {
-  "name": "my-app",
+  "name": "ultron-ai-assistant",
   "private": true,
-  "version": "0.0.0",
+  "version": "2.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite optimize && vite",

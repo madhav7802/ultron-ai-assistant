@@ -8,8 +8,13 @@ export default defineConfig({
   }),
   manifest: {
     name: 'ULTRON — AI Assistant',
+    short_name: 'ULTRON',
     version: '2.1.0',
-    description: 'Intelligent AI assistant that works on any website — chat, tasks, predictions, and more.',
+    description: 'Local-first AI assistant with page analysis, browser automation, polyglot coding, and privacy protection.',
+    homepage_url: 'https://github.com/madhav7802/ultron-ai-assistant',
+    content_security_policy: {
+      extension_pages: "script-src 'self'; object-src 'self';",
+    },
     permissions: ['storage', 'activeTab', 'tabs', 'sidePanel', 'scripting'],
     host_permissions: [
       'https://*/*',
