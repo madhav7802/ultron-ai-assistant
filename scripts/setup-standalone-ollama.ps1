@@ -38,6 +38,7 @@ try {
   $action = New-ScheduledTaskAction -Execute $ollamaCli -Argument 'serve'
   $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
+  $settings.Priority = 4
   Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
   Start-ScheduledTask -TaskName $taskName
   Write-Output "Registered and started Windows Scheduled Task '$taskName'."

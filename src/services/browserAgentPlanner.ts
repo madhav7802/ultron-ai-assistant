@@ -48,11 +48,38 @@ export const KNOWN_APP_ROUTES: AppRouteSpec[] = [
   { re: /\bgmail\b/i, host: 'mail.google.com', url: 'https://mail.google.com', searchUrl: (q) => `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(q)}` },
   { re: /\boutlook\b/i, host: 'outlook.live.com', url: 'https://outlook.live.com/mail/' },
   {
-    re: /\bgoogle\b/i,
+    re: /\b(?:google\s+chrome|chrome|google)\b/i,
     host: 'google.com',
     url: 'https://www.google.com',
     searchUrl: (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}`,
   },
+  {
+    re: /\b(?:microsoft\s+edge|edge|bing)\b/i,
+    host: 'bing.com',
+    url: 'https://www.bing.com',
+    searchUrl: (q) => `https://www.bing.com/search?q=${encodeURIComponent(q)}`,
+  },
+  {
+    re: /\bduckduckgo\b/i,
+    host: 'duckduckgo.com',
+    url: 'https://duckduckgo.com',
+    searchUrl: (q) => `https://duckduckgo.com/?q=${encodeURIComponent(q)}`,
+  },
+  {
+    re: /\byahoo\b/i,
+    host: 'yahoo.com',
+    url: 'https://www.yahoo.com',
+    searchUrl: (q) => `https://search.yahoo.com/search?p=${encodeURIComponent(q)}`,
+  },
+  {
+    re: /\bbrave(?:\s+search)?\b/i,
+    host: 'search.brave.com',
+    url: 'https://search.brave.com',
+    searchUrl: (q) => `https://search.brave.com/search?q=${encodeURIComponent(q)}`,
+  },
+  { re: /\becosia\b/i, host: 'ecosia.org', url: 'https://www.ecosia.org', searchUrl: (q) => `https://www.ecosia.org/search?q=${encodeURIComponent(q)}` },
+  { re: /\bstartpage\b/i, host: 'startpage.com', url: 'https://www.startpage.com', searchUrl: (q) => `https://www.startpage.com/do/search?q=${encodeURIComponent(q)}` },
+  { re: /\byandex\b/i, host: 'yandex.com', url: 'https://yandex.com', searchUrl: (q) => `https://yandex.com/search/?text=${encodeURIComponent(q)}` },
   {
     re: /\breddit\b/i,
     host: 'reddit.com',
@@ -78,6 +105,12 @@ export const KNOWN_APP_ROUTES: AppRouteSpec[] = [
     searchUrl: (q) => `https://www.amazon.com/s?k=${encodeURIComponent(q)}`,
   },
   {
+    re: /\bflipkart\b/i,
+    host: 'flipkart.com',
+    url: 'https://www.flipkart.com',
+    searchUrl: (q) => `https://www.flipkart.com/search?q=${encodeURIComponent(q)}`,
+  },
+  {
     re: /\bebay\b/i,
     host: 'ebay.com',
     url: 'https://www.ebay.com',
@@ -86,16 +119,29 @@ export const KNOWN_APP_ROUTES: AppRouteSpec[] = [
   { re: /\bnetflix\b/i, host: 'netflix.com', url: 'https://www.netflix.com', searchUrl: (q) => `https://www.netflix.com/search?q=${encodeURIComponent(q)}` },
   { re: /\bspotify\b/i, host: 'open.spotify.com', url: 'https://open.spotify.com', searchUrl: (q) => `https://open.spotify.com/search/${encodeURIComponent(q)}` },
   { re: /\blinkedin\b/i, host: 'linkedin.com', url: 'https://www.linkedin.com', searchUrl: (q) => `https://www.linkedin.com/search/results/all/?keywords=${encodeURIComponent(q)}` },
+  { re: /\bwhatsapp\b/i, host: 'web.whatsapp.com', url: 'https://web.whatsapp.com' },
+  { re: /\btelegram\b/i, host: 'web.telegram.org', url: 'https://web.telegram.org' },
+  { re: /\bfacebook\b/i, host: 'facebook.com', url: 'https://www.facebook.com', searchUrl: (q) => `https://www.facebook.com/search/top?q=${encodeURIComponent(q)}` },
+  { re: /\binstagram\b/i, host: 'instagram.com', url: 'https://www.instagram.com' },
   { re: /\bslack\b/i, host: 'app.slack.com', url: 'https://app.slack.com' },
   { re: /\bdiscord\b/i, host: 'discord.com', url: 'https://discord.com/app' },
   { re: /\bfigma\b/i, host: 'figma.com', url: 'https://www.figma.com' },
   { re: /\bcanva\b/i, host: 'canva.com', url: 'https://www.canva.com' },
   { re: /\btrello\b/i, host: 'trello.com', url: 'https://trello.com' },
   { re: /\blinear\b/i, host: 'linear.app', url: 'https://linear.app' },
+  { re: /\bvercel\b/i, host: 'vercel.com', url: 'https://vercel.com' },
+  { re: /\bcloudflare\b/i, host: 'cloudflare.com', url: 'https://dash.cloudflare.com' },
+  { re: /\bleetcode\b/i, host: 'leetcode.com', url: 'https://leetcode.com', searchUrl: (q) => `https://leetcode.com/problemset/?search=${encodeURIComponent(q)}` },
+  { re: /\bcoursera\b/i, host: 'coursera.org', url: 'https://www.coursera.org', searchUrl: (q) => `https://www.coursera.org/search?query=${encodeURIComponent(q)}` },
+  { re: /\budemy\b/i, host: 'udemy.com', url: 'https://www.udemy.com', searchUrl: (q) => `https://www.udemy.com/courses/search/?q=${encodeURIComponent(q)}` },
+  { re: /\bquora\b/i, host: 'quora.com', url: 'https://www.quora.com', searchUrl: (q) => `https://www.quora.com/search?q=${encodeURIComponent(q)}` },
   { re: /\bgitlab\b/i, host: 'gitlab.com', url: 'https://gitlab.com', searchUrl: (q) => `https://gitlab.com/search?search=${encodeURIComponent(q)}` },
   { re: /\bhacker\s*news\b/i, host: 'news.ycombinator.com', url: 'https://news.ycombinator.com' },
   { re: /\bchatgpt\b/i, host: 'chatgpt.com', url: 'https://chatgpt.com' },
+  { re: /\bgemini\b/i, host: 'gemini.google.com', url: 'https://gemini.google.com' },
   { re: /\bclaude\b/i, host: 'claude.ai', url: 'https://claude.ai' },
+  { re: /\bdeepseek\b/i, host: 'chat.deepseek.com', url: 'https://chat.deepseek.com' },
+  { re: /\bgrok\b/i, host: 'grok.com', url: 'https://grok.com' },
   { re: /\bperplexity\b/i, host: 'perplexity.ai', url: 'https://www.perplexity.ai', searchUrl: (q) => `https://www.perplexity.ai/search?q=${encodeURIComponent(q)}` },
   { re: /\bnotion\b/i, host: 'notion.so', url: 'https://www.notion.so' },
   { re: /\bmedium\b/i, host: 'medium.com', url: 'https://medium.com', searchUrl: (q) => `https://medium.com/search?q=${encodeURIComponent(q)}` },
@@ -103,8 +149,6 @@ export const KNOWN_APP_ROUTES: AppRouteSpec[] = [
   { re: /\bpinterest\b/i, host: 'pinterest.com', url: 'https://www.pinterest.com', searchUrl: (q) => `https://www.pinterest.com/search/pins/?q=${encodeURIComponent(q)}` },
   { re: /\btradingview\b/i, host: 'tradingview.com', url: 'https://www.tradingview.com' },
   { re: /\bcodepen\b/i, host: 'codepen.io', url: 'https://codepen.io', searchUrl: (q) => `https://codepen.io/search/pens?q=${encodeURIComponent(q)}` },
-  { re: /\bduckduckgo\b/i, host: 'duckduckgo.com', url: 'https://duckduckgo.com', searchUrl: (q) => `https://duckduckgo.com/?q=${encodeURIComponent(q)}` },
-  { re: /\bbing\b/i, host: 'bing.com', url: 'https://www.bing.com', searchUrl: (q) => `https://www.bing.com/search?q=${encodeURIComponent(q)}` },
   { re: /\bmdn\b/i, host: 'developer.mozilla.org', url: 'https://developer.mozilla.org', searchUrl: (q) => `https://developer.mozilla.org/en-US/search?q=${encodeURIComponent(q)}` },
   { re: /\bhugging\s*face\b/i, host: 'huggingface.co', url: 'https://huggingface.co', searchUrl: (q) => `https://huggingface.co/search/full-text?q=${encodeURIComponent(q)}` },
   { re: /\bnpm\b/i, host: 'npmjs.com', url: 'https://www.npmjs.com', searchUrl: (q) => `https://www.npmjs.com/search?q=${encodeURIComponent(q)}` },
@@ -115,7 +159,8 @@ export const KNOWN_APP_ROUTES: AppRouteSpec[] = [
 ];
 
 const APP_NAMES_RE = KNOWN_APP_ROUTES.map((r) => `(?:${r.re.source})`).join('|');
-const APP_NAV_RE = new RegExp(`\\b(?:open|go\\s+to|take\\s+me\\s+to|head\\s+to|navigate\\s+to|visit|launch|load|bring\\s+up|pull\\s+up|use|check|ask|play\\s+.+\\s+on|watch\\s+.+\\s+on|listen\\s+to\\s+.+\\s+on|show\\s+me\\s+.+\\s+on|work\\s+in|search\\s+(?:for\\s+.+\\s+)?(?:on|in)|(?:compose|draft|write|create|post|ask)\\s+.+\\s+(?:in|on))\\s+(?:the\\s+)?(?:${APP_NAMES_RE}|https?:\\/\\/\\S+|[a-z0-9-]+\\.(?:com|org|io|dev|ai|net|edu|gov|app|so)\\b)`, 'i');
+const DOMAIN_OR_HOST_SRC = `(?:https?:\\/\\/\\S+|localhost(?::\\d+)?(?:\\/\\S*)?|(?:[a-z0-9-]+\\.)+[a-z]{2,12}(?::\\d+)?(?:\\/\\S*)?)`;
+const APP_NAV_RE = new RegExp(`\\b(?:open|go\\s+to|take\\s+me\\s+to|head\\s+to|navigate\\s+to|visit|launch|load|bring\\s+up|pull\\s+up|browse|use|check|ask|play\\s+.+\\s+on|watch\\s+.+\\s+on|listen\\s+to\\s+.+\\s+on|show\\s+me\\s+.+\\s+on|work\\s+in|search\\s+(?:for\\s+)?(?:.+?\\s+)?(?:on|in)|search(?:-|\\s+)engine|(?:compose|draft|write|create|post|ask)\\s+.+\\s+(?:in|on))\\s+(?:the\\s+)?(?:${APP_NAMES_RE}|${DOMAIN_OR_HOST_SRC}|browser|web)\\b|\\b(?:browse|search)(?:\\s+the)?\\s+(?:web|browser|internet)(?:\\s+for\\s+.+)?|\\bbrowse\\s+${DOMAIN_OR_HOST_SRC}|\\bsearch\\s+(?:${APP_NAMES_RE})\\s+for\\s+.+`, 'i');
 const UI_ACTION_RE = /\b(click(?:\s+on)?|tap(?:\s+on)?|press\s+(?:the\s+)?(?:button|enter|escape|tab)|type\s+.+\s+(?:in|into)|fill\s*(?:out|in)|enter\s+.+\s+(?:in|into)|write\s+.+\s+(?:in|into)|scroll\s+(?:down|up|to\s+top|to\s+bottom)|page\s+(?:down|up)|select\s+option|choose\s+.+\s+from|check\s+(?:the\s+)?box|uncheck|toggle\s+(?:the\s+)?|open\s+(?:a\s+)?new\s+tab|close\s+(?:this\s+|the\s+)?tab|switch\s+(?:to\s+)?(?:the\s+)?(?:\S+\s+)?tab|use\s+(?:the\s+)?(?:browser|app|website|page)|work\s+on\s+(?:this\s+|the\s+)?(?:app|page|tab|form)|compose\s+(?:an?\s+)?(?:email|message|reply|post)|reply\s+to\s+(?:this|the)|submit\s+(?:this\s+|the\s+)?form|go\s+back|refresh\s+(?:the\s+)?page|reload\s+(?:the\s+)?(?:page|tab)|(?:pause|resume|mute|unmute)\s*(?:the\s+)?(?:video|audio|music|tab|player)?|(?:open|click)\s+(?:the\s+)?(?:first|second|third|top|next)\s+(?:video|result|link|item|article|tab)|play\s+(?:the\s+)?(?:first|top)?\s*video)\b/i;
 
 export function isBrowserAutomationRequest(input: string): boolean {
@@ -160,31 +205,64 @@ export function detectEarlyNavCommand(partialText: string): { key: string; actio
     }
   }
 
-  const domainMatch = clean.match(/\b(?:open|go\s+to|take\s+me\s+to|head\s+to|visit)\s+([a-z0-9-]+\.(?:com|org|io|dev|ai|net))\b/i);
+  const domainMatch = clean.match(/\b(?:open|go\s+to|take\s+me\s+to|head\s+to|visit|browse)\s+(localhost(?::\d+)?|(?:[a-z0-9-]+\.)+[a-z]{2,12}(?::\d+)?)\b/i);
   if (domainMatch) {
     const host = domainMatch[1].toLowerCase();
-    return { key: `url:${host}`, action: { type: 'open_url', url: `https://${host}` } };
+    const scheme = host.startsWith('localhost') ? 'http' : 'https';
+    return { key: `url:${host}`, action: { type: 'open_url', url: `${scheme}://${host}` } };
   }
 
   return null;
 }
 
+function extractAnySiteSearchQuery(goal: string): string | null {
+  const m = goal.match(/\b(?:and\s+)?(?:search(?:\s+for)?|look\s+up|find)\s+["']?(.+?)["']?(?:\s+(?:on|in)\s+\S+|\s+and\s+(?:open|click)\b|$)/i);
+  const q = (m?.[1] || '')
+    .replace(/^(?:the\s+)?(?:for|on|in)\s+/i, '')
+    .trim();
+  if (!q || q.length < 2) return null;
+  if (/^(?:this\s+(?:site|page|app)|browser|web|internet)$/i.test(q)) return null;
+  return q;
+}
+
+function appTargetedInGoal(app: AppRouteSpec, goal: string): boolean {
+  const targetRe = new RegExp(
+    `(?:\\b(?:open|go\\s+to|take\\s+me\\s+to|head\\s+to|navigate\\s+to|visit|launch|load|pull\\s+up|bring\\s+up|use|browse|check|ask|work\\s+in|on|in)\\s+(?:the\\s+)?${app.re.source}|\\bsearch\\s+(?:the\\s+)?${app.re.source}\\s+for\\b)`,
+    'i',
+  );
+  return targetRe.test(goal);
+}
+
 function extractAppSearchQuery(goal: string): { app: AppRouteSpec; query: string; wantsPlay: boolean } | null {
   const wantsPlay = /\b(play|watch|listen)\b/i.test(goal);
+
+  // Explicit "search [the] web/browser [for] X" or "open browser and search X" (only when no explicit site/domain was given)
+  const hasExplicitDomain = /(?:https?:\/\/\S+|localhost(?::\d+)?|\b(?:[a-z0-9-]+\.)+[a-z]{2,12}\b)/i.test(goal);
+  const webSearchMatch = goal.match(/\b(?:(?:open|use)\s+(?:the\s+)?(?:browser|web)\s+(?:and|to)\s+search(?:\s+for)?|(?:search|browse)(?:\s+the)?\s+(?:web|browser|internet)(?:\s+for)?)\s+["']?(.+?)["']?$/i);
+  if (webSearchMatch?.[1] && !hasExplicitDomain && !KNOWN_APP_ROUTES.some((a) => appTargetedInGoal(a, goal))) {
+    const q = webSearchMatch[1].replace(/^(?:for|the|web|browser)\s+/i, '').trim();
+    if (q.length >= 2 && !/\b(?:this\s+(?:page|site|app)|here)\b/i.test(goal)) {
+      const googleRoute = KNOWN_APP_ROUTES.find((r) => r.host === 'google.com')!;
+      return { app: googleRoute, query: q, wantsPlay: false };
+    }
+  }
+
   for (const app of KNOWN_APP_ROUTES) {
-    if (!app.re.test(goal) || !app.searchUrl) continue;
+    if (!app.searchUrl || !appTargetedInGoal(app, goal)) continue;
 
-    // Pattern 1: "open youtube and search [for] X" / "pull up github and look up X"
-    const p1 = goal.match(/\b(?:and\s+)?(?:search(?:\s+for)?|look\s+up|find|check(?:\s+for)?|show\s+me|play|watch|listen\s+to)\s+(.+?)(?:\s+and\s+(?:play|open|click)\b|$)/i);
-    // Pattern 2: "play X on youtube" / "search X on github" / "watch X on youtube"
-    const p2 = goal.match(new RegExp(`\\b(?:search(?:\\s+for)?|find|show\\s+me|play|watch|listen\\s+to)\\s+(.+?)\\s+(?:on|in)\\s+${app.re.source}`, 'i'));
+    // Pattern 1: "play X on youtube" / "search X on bing" / "search X in brave"
+    const p1 = goal.match(new RegExp(`\\b(?:search(?:\\s+for)?|find|look\\s+up|show\\s+me|play|watch|listen\\s+to)\\s+(.+?)\\s+(?:on|in)\\s+(?:the\\s+)?${app.re.source}`, 'i'));
+    // Pattern 2: "search google for X" / "use bing to search [for] X" / "open google and search [for] X"
+    const p2 = goal.match(new RegExp(`${app.re.source}(?:\\s+(?:and|to)\\s+(?:search(?:\\s+for)?|look\\s+up|find|show\\s+me|play|watch|listen\\s+to)|\\s+for)\\s+(.+?)(?:\\s+and\\s+(?:play|open|click)\\b|$)`, 'i'));
+    // Pattern 3: generic "search [for] X"
+    const p3 = goal.match(/\b(?:and\s+)?(?:search(?:\s+for)?|look\s+up|find|show\s+me|play|watch|listen\s+to)\s+(.+?)(?:\s+and\s+(?:play|open|click)\b|$)/i);
 
-    const rawQ = (p2?.[1] || p1?.[1] || '')
+    const rawQ = (p1?.[1] || p2?.[1] || p3?.[1] || '')
       .replace(/^(?:the\s+)?(?:video|song|track|for|me)\s+/i, '')
-      .replace(/^(?:on|in)\s+\S+\s*/i, '')
+      .replace(/^(?:on|in)\s+(?:the\s+)?\S+\s*/i, '')
       .trim();
 
-    if (rawQ && rawQ.length >= 2 && !/^(?:youtube|github|google|wikipedia|reddit|amazon|maps|duckduckgo|bing|npm|pypi|imdb|soundcloud)$/i.test(rawQ)) {
+    if (rawQ && rawQ.length >= 2 && !app.re.test(rawQ)) {
       return { app, query: rawQ, wantsPlay };
     }
   }
@@ -209,15 +287,16 @@ export function inferInitialNavigationUrl(goal: string, currentUrl: string): str
     return null;
   }
 
-  const bareDomain = goal.match(/\b(?:open|go\s+to|navigate\s+to|visit)\s+([a-z0-9-]+\.(?:com|org|io|dev|ai|net|edu|gov)(?:\/\S*)?)/i)?.[1];
+  const bareDomain = goal.match(/\b(?:open|go\s+to|take\s+me\s+to|head\s+to|navigate\s+to|visit|browse|search(?:\s+.+?)?\s+(?:on|in))\s+(localhost(?::\d+)?(?:\/\S*)?|(?:[a-z0-9-]+\.)+[a-z]{2,12}(?::\d+)?(?:\/\S*)?)/i)?.[1];
   if (bareDomain) {
-    const cleanHost = bareDomain.split('/')[0].replace(/^www\./, '');
-    if (!currentUrl.includes(cleanHost)) return `https://${bareDomain}`;
+    const cleanHost = bareDomain.split('/')[0].split(':')[0].replace(/^www\./, '');
+    const scheme = cleanHost === 'localhost' || /^127\./.test(cleanHost) ? 'http' : 'https';
+    if (!currentUrl.toLowerCase().includes(cleanHost.toLowerCase())) return `${scheme}://${bareDomain}`;
     return null;
   }
 
   for (const app of KNOWN_APP_ROUTES) {
-    if (app.re.test(goal) && !currentUrl.toLowerCase().includes(app.host)) {
+    if (appTargetedInGoal(app, goal) && !currentUrl.toLowerCase().includes(app.host)) {
       return app.url;
     }
   }
@@ -291,9 +370,28 @@ export function tryDeterministicStep(
 
   // If a direct app+search URL already loaded on step 1 and user didn't ask for a follow-up UI interaction, finish fast!
   const directSearch = extractAppSearchQuery(goal);
+  const genericSearchQ = extractAnySiteSearchQuery(goal);
   const hasFollowUpIntent = /\b(play|watch|open\s+(?:the\s+)?(?:first|top|second)|click|filter|sort|compose|write|ask|fill|select)\b/i.test(lowGoal);
   if (alreadyNavigated && directSearch && !directSearch.wantsPlay && !hasFollowUpIntent) {
     return { type: 'done', summary: `Opened ${directSearch.app.host} results for "${directSearch.query}".` };
+  }
+
+  // If a site without a hardcoded search URL was just opened alongside a search request, type into its search box automatically
+  if (alreadyNavigated && steps.length === 1 && !directSearch && genericSearchQ) {
+    const searchBox = state.elements.find(
+      (e) =>
+        (e.tag === 'input' || e.tag === 'textarea' || e.role === 'searchbox' || e.role === 'combobox') &&
+        !e.sensitive &&
+        (e.type === 'search' || e.role === 'searchbox' || /search|find|query|filter/i.test(e.label)),
+    );
+    if (searchBox) {
+      return { type: 'type', refId: searchBox.refId, text: genericSearchQ, clear: true, submit: true };
+    }
+  }
+
+  // Instant completion for plain "open <website>" / "go to <url>" requests after navigation settles
+  if (steps.length === 1 && steps[0].action === 'open_url' && !hasFollowUpIntent && !genericSearchQ) {
+    return { type: 'done', summary: `Opened ${state.title || steps[0].url}.` };
   }
 
   // Instant scroll / back / reload / media / tabs / ordinal link / keystrokes
@@ -372,8 +470,8 @@ export function tryDeterministicStep(
   if (steps.length === 1 && ['scroll', 'go_back', 'switch_tab', 'reload', 'media', 'new_tab', 'close_tab', 'press_key'].includes(steps[0].action)) {
     return { type: 'done', summary: steps[0].result };
   }
-  if (steps.length === 1 && steps[0].action === 'type' && /\b(?:submit|search)\b/i.test(goal)) {
-    return { type: 'done', summary: steps[0].result };
+  if (steps.length >= 1 && steps[steps.length - 1].action === 'type' && /\b(?:submit|search|look\s+up|find)\b/i.test(goal)) {
+    return { type: 'done', summary: steps[steps.length - 1].result };
   }
 
   return null;

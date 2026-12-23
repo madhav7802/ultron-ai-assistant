@@ -11,6 +11,7 @@ import {
   tryDeterministicStep,
 } from './browserAgentPlanner';
 import { containsSensitiveData } from './memoryService';
+import { sanitizeHttpUrl } from './securityService';
 
 export {
   isBrowserAutomationRequest,
@@ -46,6 +47,41 @@ export async function runBrowserAgent(
   },
 ): Promise<BrowserAgentTaskResult> {
   if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
+    const fallbackUrlAction = typeof window !== 'undefined'
+      ? tryDeterministicStep(goal, {
+          tabId: 0,
+          url: window.location.href,
+          title: typeof document !== 'undefined' ? document.title : '',
+          scrollY: 0,
+          maxScrollY: 0,
+          textExcerpt: '',
+          elements: [],
+          openTabs: [],
+        }, [])
+      : null;
+
+    if (fallbackUrlAction && (fallbackUrlAction.type === 'open_url' || (fallbackUrlAction.type === 'new_tab' && fallbackUrlAction.url))) {
+      const targetUrl = sanitizeHttpUrl(fallbackUrlAction.url || '');
+      if (targetUrl) {
+        window.open(targetUrl, '_blank', 'noopener,noreferrer');
+        return {
+          ok: true,
+          summary: `Opened [${targetUrl}](${targetUrl}) in a new browser tab.`,
+          steps: [{
+            step: 1,
+            action: 'open_url',
+            target: targetUrl,
+            result: `Opened ${targetUrl}`,
+            url: targetUrl,
+            ok: true,
+            timestamp: Date.now(),
+          }],
+          finalUrl: targetUrl,
+          finalTitle: targetUrl,
+        };
+      }
+    }
+
     return {
       ok: false,
       summary: 'Browser app automation needs the ULTRON Chrome extension active so it can inspect and interact with browser tabs.',

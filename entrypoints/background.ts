@@ -330,10 +330,14 @@ async function handleOllamaWarmupProxy(payload: { model?: string; computeOpts?: 
 
 async function getActiveBrowserTab(ext: typeof chrome | undefined): Promise<chrome.tabs.Tab | null> {
   if (!ext?.tabs?.query) return null;
-  const focused = await ext.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
-  if (focused?.[0]?.id) return focused[0];
-  const anyActive = await ext.tabs.query({ active: true }).catch(() => []);
-  return anyActive?.[0] || null;
+  const focused = await ext.tabs.query({ active: true, lastFocusedWindow: true, windowType: 'normal' }).catch(() => []);
+  const validFocused = focused?.find((t) => t.id && !/^devtools:/i.test(t.url || ''));
+  if (validFocused?.id) return validFocused;
+  const anyActive = await ext.tabs.query({ active: true, windowType: 'normal' }).catch(() => []);
+  const validAny = anyActive?.find((t) => t.id && !/^devtools:/i.test(t.url || ''));
+  if (validAny?.id) return validAny;
+  const fallback = await ext.tabs.query({ active: true }).catch(() => []);
+  return fallback?.[0] || null;
 }
 
 function isScriptRestrictedUrl(url: string): boolean {

@@ -207,7 +207,7 @@ export function setFastChatEnabled(fast: boolean): boolean {
 
 function getPredictLimit(messages: OllamaChatMessage[], fastMode: boolean): number {
   const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
-  if (isCodeCreationRequest(lastUser) || /\bfull\s+code\b/i.test(lastUser)) return 2800;
+  if (isCodeCreationRequest(lastUser) || /\bfull\s+code\b/i.test(lastUser)) return fastMode ? 950 : 2400;
   const asksLong = /\b(detailed|comprehensive|step[\s-]by[\s-]step|essay|all\s+examples|thoroughly|long)\b/i.test(lastUser);
   if (!fastMode || asksLong) return 950;
   return 340;
@@ -453,7 +453,7 @@ export async function chatWithOllama(
           num_predict: numPredict,
         },
       }),
-      signal: AbortSignal.timeout(90000),
+      signal: AbortSignal.timeout(180000),
     });
     if (!res.ok || !res.body) throw new Error(`Ollama error ${res.status}`);
 
@@ -543,7 +543,7 @@ export async function chatWithOllamaSync(messages: OllamaChatMessage[]): Promise
           num_predict: numPredict,
         },
       }),
-      signal: AbortSignal.timeout(90000),
+      signal: AbortSignal.timeout(180000),
     });
     if (!res.ok) throw new Error(`Ollama error ${res.status}`);
     const data = await res.json();
