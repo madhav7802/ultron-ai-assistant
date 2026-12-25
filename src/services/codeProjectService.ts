@@ -68,6 +68,7 @@ export function isCodeCreationRequest(input: string): boolean {
   if (/^\s*(switch\s+to|blend|reset|list\s+modes|extract\s+code|debug\s+this\s+page)\b/i.test(trimmed)) return false;
   if (/\b(this\s+(page|tab|site|website)|current\s+page|browser\s+tab)\b/i.test(trimmed) && !CODE_NOUN_RE.test(trimmed)) return false;
   const hasVerb = CODE_VERB_RE.test(trimmed);
+  if (/^\s*(open(?:\s+up)?|go\s+to|take\s+me\s+to|visit|browse|search|look\s+up|click|scroll)\b/i.test(trimmed) && !hasVerb) return false;
   const hasNoun = CODE_NOUN_RE.test(trimmed);
   const hasLang = CODE_LANG_RE.test(trimmed);
   return (hasVerb && (hasNoun || hasLang)) || (hasLang && hasNoun);

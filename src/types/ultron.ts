@@ -318,6 +318,7 @@ export type BrowserAgentAction =
   | { type: 'reload' }
   | { type: 'wait'; ms?: number }
   | { type: 'go_back' }
+  | { type: 'go_forward' }
   | { type: 'done'; summary: string }
   | { type: 'ask_user'; question: string };
 

@@ -837,6 +837,12 @@ async function handleAgentAct(
     return { ok: true, result: 'Navigated back', url: settled?.url || tab.url, title: settled?.title || tab.title };
   }
 
+  if (action.type === 'go_forward') {
+    await ext.tabs.goForward(tab.id).catch(() => {});
+    const settled = await waitForTabSettle(ext, tab.id, 4000);
+    return { ok: true, result: 'Navigated forward', url: settled?.url || tab.url, title: settled?.title || tab.title };
+  }
+
   if (action.type === 'reload') {
     await ext.tabs.reload(tab.id).catch(() => {});
     const settled = await waitForTabSettle(ext, tab.id, 4500);
