@@ -10,6 +10,7 @@ import UltronCore3D, { type CoreState } from '../../src/components/UltronCore3D'
 import { getFastChatEnabled, setFastChatEnabled } from '../../src/services/ollamaService';
 import { emitUltronEvent, onUltronEvent } from '../../src/services/internalBus';
 import { getPrivacyModeEnabled, setPrivacyModeEnabled, isIncognitoContext } from '../../src/services/privacyService';
+import { getSpeechConfig, saveSpeechConfig, primeSpeechAudio } from '../../src/services/speechService';
 
 const TAB_MAP: Record<Tab, React.ComponentType> = {
   chat: UltronChat,
@@ -22,6 +23,8 @@ function HudStatusLine({ coreState, onMicClick }: { coreState: CoreState; onMicC
   const [time, setTime] = useState('');
   const [fastMode, setFastMode] = useState<boolean>(() => getFastChatEnabled());
   const [privacyMode, setPrivacyMode] = useState(false);
+  const [wakeEnabled, setWakeEnabled] = useState<boolean>(() => getSpeechConfig().wakeWordEnabled);
+  const [nickname, setNickname] = useState<string>(() => getSpeechConfig().nickname);
   const incognitoActive = isIncognitoContext();
 
   useEffect(() => {
@@ -35,10 +38,18 @@ function HudStatusLine({ coreState, onMicClick }: { coreState: CoreState; onMicC
     const offPrivacySync = onUltronEvent<boolean>('ultron-privacy-changed', (val) => {
       if (typeof val === 'boolean') setPrivacyMode(val);
     });
+    const offWakeSync = onUltronEvent<boolean>('ultron-wake-changed', (val) => {
+      if (typeof val === 'boolean') setWakeEnabled(val);
+    });
+    const offNickSync = onUltronEvent<string>('ultron-nickname-changed', (val) => {
+      if (typeof val === 'string' && val.trim()) setNickname(val.trim());
+    });
     return () => {
       clearInterval(id);
       offFastSync();
       offPrivacySync();
+      offWakeSync();
+      offNickSync();
     };
   }, []);
 
@@ -75,6 +86,18 @@ function HudStatusLine({ coreState, onMicClick }: { coreState: CoreState; onMicC
           title={incognitoActive ? 'Incognito protection active' : 'Toggle Strict Privacy Mode'}
         >
           <Shield className="w-2.5 h-2.5" /> PRIV:{privacyMode || incognitoActive ? 'ON' : 'STD'}
+        </button>
+        <button
+          onClick={() => {
+            primeSpeechAudio();
+            const next = saveSpeechConfig({ wakeWordEnabled: !wakeEnabled });
+            setWakeEnabled(next.wakeWordEnabled);
+            emitUltronEvent('ultron-wake-changed', next.wakeWordEnabled);
+          }}
+          className={`flex items-center gap-0.5 cursor-pointer ${wakeEnabled ? 'text-[oklch(0.75_0.18_160)] font-bold' : 'text-[oklch(0.50_0.02_260)] hover:text-white'}`}
+          title={`Toggle hands-free wake word ("Hey ${nickname}")`}
+        >
+          HEY:{wakeEnabled ? nickname.toUpperCase().slice(0, 6) : 'OFF'}
         </button>
         <button
           onClick={onMicClick}

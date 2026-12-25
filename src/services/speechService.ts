@@ -21,6 +21,8 @@ export interface SpeechConfig {
   fishModel: FishModelTier;
   voiceServerEnabled: boolean;
   voiceServerUrl: string;
+  wakeWordEnabled: boolean;
+  nickname: string;
 }
 
 const DEFAULT_SPEECH_CONFIG: SpeechConfig = {
@@ -34,6 +36,8 @@ const DEFAULT_SPEECH_CONFIG: SpeechConfig = {
   fishModel: 's3-pro-free',
   voiceServerEnabled: false,
   voiceServerUrl: 'http://127.0.0.1:8765/tts',
+  wakeWordEnabled: false,
+  nickname: 'Ultron',
 };
 
 let _muted = false;
@@ -111,6 +115,8 @@ export function getSpeechConfig(): SpeechConfig {
       fishVoiceId: (parsed.fishVoiceId || ULTRON_FISH_VOICE_ID).trim(),
       voiceMode: parsed.voiceMode ?? (parsed.voiceServerEnabled ? 'server' : 'fish'),
       voiceServerUrl: isLoopbackHttpUrl(parsed.voiceServerUrl || '') ? parsed.voiceServerUrl! : DEFAULT_SPEECH_CONFIG.voiceServerUrl,
+      wakeWordEnabled: Boolean(parsed.wakeWordEnabled),
+      nickname: (parsed.nickname ?? DEFAULT_SPEECH_CONFIG.nickname).trim() || DEFAULT_SPEECH_CONFIG.nickname,
     };
     return merged;
   } catch { return DEFAULT_SPEECH_CONFIG; }
@@ -124,8 +130,32 @@ export function saveSpeechConfig(patch: Partial<SpeechConfig>): SpeechConfig {
   if (!next.fishVoiceId?.trim()) {
     next.fishVoiceId = ULTRON_FISH_VOICE_ID;
   }
+  if (patch.nickname !== undefined) {
+    const cleaned = patch.nickname.replace(/[^\w\s-]/g, '').trim().slice(0, 32);
+    next.nickname = cleaned || DEFAULT_SPEECH_CONFIG.nickname;
+  }
   try { localStorage.setItem(SPEECH_CFG_KEY, JSON.stringify(next)); } catch {}
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+      void chrome.storage.local.set({ [SPEECH_CFG_KEY]: next });
+    }
+  } catch {}
   return next;
+}
+
+export async function syncSpeechConfigFromStorage(): Promise<SpeechConfig> {
+  const current = getSpeechConfig();
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+      const res = await chrome.storage.local.get(SPEECH_CFG_KEY);
+      const remote = res?.[SPEECH_CFG_KEY] as Partial<SpeechConfig> | undefined;
+      if (remote && typeof remote === 'object') {
+        const merged = saveSpeechConfig(remote);
+        return merged;
+      }
+    }
+  } catch {}
+  return current;
 }
 
 export function isSpeechMuted(): boolean {
@@ -874,6 +904,278 @@ export function startVoiceInput(callbacks: VoiceInputCallbacks): VoiceInputSessi
       clearSilenceTimer();
       aborted = true;
       try { recognition.abort(); } catch {}
+    },
+  };
+}
+
+// ── Hands-Free Wake Word ("Hey Ulton" / custom AI nickname) ──
+
+const ULTRON_PHONETIC_ALIASES = [
+  'ultron', 'ulton', 'altron', 'oltron', 'ultran', 'ultrone',
+  'alltron', 'oldtron', 'eltron', 'altran', 'utron', 'ultorn',
+  'all tron', 'old tron', 'hell tron', 'o tron',
+];
+
+const WAKE_GREETINGS_RE = /^(?:hey|hi|ok|okay|yo|hello|listen|excuse\s+me|wake\s+up)$/i;
+
+function levenshteinDist(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let diag = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = prev[j];
+      prev[j] = a[i - 1] === b[j - 1] ? diag : 1 + Math.min(diag, prev[j], prev[j - 1]);
+      diag = tmp;
+    }
+  }
+  return prev[b.length];
+}
+
+function buildWakeAliases(customNickname?: string): string[] {
+  const raw = (customNickname || getSpeechConfig().nickname || 'Ultron').trim().toLowerCase();
+  const parts = raw
+    .split(/[,;/|]+/)
+    .map((s) => s.replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter((s) => s.length >= 2);
+  const aliases = new Set<string>(parts.length ? parts : ['ultron']);
+  // Always keep phonetic STT variants when the default/Ultron-like nickname is active
+  if (aliases.has('ultron') || aliases.has('ulton') || [...aliases].some((a) => a.includes('ult') || a.includes('tron'))) {
+    ULTRON_PHONETIC_ALIASES.forEach((v) => aliases.add(v));
+  }
+  return [...aliases].sort((a, b) => b.length - a.length);
+}
+
+function escapeRe(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export interface WakeWordMatch {
+  matched: boolean;
+  strippedCommand: string;
+  matchedPhrase: string;
+}
+
+/**
+ * Matches spoken transcripts against "Hey <nickname>", "OK <nickname>", "<nickname>, ..."
+ * and phonetic STT slips ("hey ulton", "hey altron", "hey all tron", etc.).
+ */
+export function matchWakeWord(transcript: string, customNickname?: string): WakeWordMatch {
+  const clean = (transcript || '').trim();
+  if (!clean) return { matched: false, strippedCommand: '', matchedPhrase: '' };
+
+  const aliases = buildWakeAliases(customNickname);
+  const aliasAlternation = aliases.map(escapeRe).join('|');
+
+  // 1. Direct greeting + alias anywhere in transcript ("hey ulton open youtube", "ok jarvis")
+  const greetedRe = new RegExp(
+    `(?:^|\\s)((?:hey|hi|ok|okay|yo|hello|wake\\s+up|excuse\\s+me|listen)[,\\s]+(?:${aliasAlternation}))(?:[\\s,.:;!?-]+(.*))?$`,
+    'i',
+  );
+  const gMatch = clean.match(greetedRe);
+  if (gMatch) {
+    return {
+      matched: true,
+      matchedPhrase: gMatch[1].trim(),
+      strippedCommand: (gMatch[2] || '').trim(),
+    };
+  }
+
+  // 2. Direct leading nickname ("ultron open facebook", "ulton, search python", "jarvis")
+  const directLeadRe = new RegExp(
+    `^(${aliasAlternation})(?:\\s*[,.:;!?-]+\\s*(.*)|\\s+(.+)|$)`,
+    'i',
+  );
+  const dMatch = clean.match(directLeadRe);
+  if (dMatch) {
+    return {
+      matched: true,
+      matchedPhrase: dMatch[1].trim(),
+      strippedCommand: (dMatch[2] || dMatch[3] || '').trim(),
+    };
+  }
+
+  // 3. Phonetic / typo-tolerant fuzzy match right after a greeting ("hey jervis open docs", "hi ultrin")
+  const rawTokens = clean.split(/\s+/);
+  for (let i = 0; i < rawTokens.length - 1; i++) {
+    const greetWord = rawTokens[i].replace(/[^a-z0-9]/gi, '');
+    if (!WAKE_GREETINGS_RE.test(greetWord)) continue;
+    const candidate = rawTokens[i + 1].replace(/[^a-z0-9-]/gi, '').toLowerCase();
+    if (candidate.length < 3) continue;
+    const singleTargets = aliases.filter((a) => !a.includes(' '));
+    const fuzzyHit = singleTargets.find((target) => {
+      const tNorm = target.replace(/[^a-z0-9]/g, '');
+      if (candidate === tNorm) return true;
+      const maxDist = tNorm.length >= 6 ? 2 : tNorm.length >= 4 ? 1 : 0;
+      return maxDist > 0 && levenshteinDist(candidate, tNorm) <= maxDist;
+    });
+    if (fuzzyHit) {
+      const rest = rawTokens.slice(i + 2).join(' ').replace(/^[,.:;!?-]+\s*/, '').trim();
+      return {
+        matched: true,
+        matchedPhrase: `${rawTokens[i]} ${rawTokens[i + 1]}`.trim(),
+        strippedCommand: rest,
+      };
+    }
+  }
+
+  return { matched: false, strippedCommand: '', matchedPhrase: '' };
+}
+
+export interface WakeWordCallbacks {
+  getNickname?: () => string;
+  onStatus?: (active: boolean) => void;
+  onWake: (command: string, matchedPhrase: string) => void;
+  onError?: (errorCode: string, message: string) => void;
+  lang?: string;
+}
+
+function isSpeechOutputBusy(): boolean {
+  try {
+    return Boolean(
+      _activeAudioEl
+      || _bufferSource
+      || (typeof window !== 'undefined' && window.speechSynthesis?.speaking),
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function startWakeWordListener(callbacks: WakeWordCallbacks): VoiceInputSession | null {
+  const Ctor = getSpeechRecognitionCtor();
+  if (!Ctor) {
+    callbacks.onError?.('unsupported', 'Wake-word listening requires browser speech recognition.');
+    return null;
+  }
+
+  let stopped = false;
+  let recognition: any = null;
+  let restartTimer: ReturnType<typeof setTimeout> | null = null;
+  let dispatchTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingMatch: WakeWordMatch | null = null;
+  let lastWakeAt = 0;
+
+  const flushPending = () => {
+    if (dispatchTimer) {
+      clearTimeout(dispatchTimer);
+      dispatchTimer = null;
+    }
+    const m = pendingMatch;
+    pendingMatch = null;
+    if (!m || stopped) return;
+    lastWakeAt = Date.now();
+    callbacks.onWake(m.strippedCommand, m.matchedPhrase);
+  };
+
+  const launch = () => {
+    if (stopped) return;
+    const rec = new Ctor();
+    recognition = rec;
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 2;
+    rec.lang = callbacks.lang || navigator.language || 'en-US';
+
+    rec.onstart = () => {
+      if (!stopped) callbacks.onStatus?.(true);
+    };
+
+    rec.onresult = (event: any) => {
+      if (stopped || isSpeechOutputBusy()) return;
+      if (Date.now() - lastWakeAt < 1400) return;
+
+      const nick = callbacks.getNickname?.() || getSpeechConfig().nickname;
+      const startIdx = Math.max(0, (event.resultIndex ?? event.results.length - 1));
+      let chunk = '';
+      let isFinal = false;
+      for (let i = startIdx; i < event.results.length; i++) {
+        const resItem = event.results[i];
+        chunk += ` ${String(resItem?.[0]?.transcript || '')}`;
+        if (resItem?.isFinal) isFinal = true;
+      }
+      const trimmedChunk = chunk.trim();
+      if (!trimmedChunk) return;
+
+      // Also check alternatives so STT variants ("hey ulton" vs "hey ultron") match accurately
+      const altList: string[] = [trimmedChunk];
+      const latestResult = event.results[event.results.length - 1];
+      if (latestResult && latestResult.length > 1) {
+        for (let a = 1; a < latestResult.length; a++) {
+          const altText = String(latestResult[a]?.transcript || '').trim();
+          if (altText) altList.push(altText);
+        }
+      }
+
+      let found: WakeWordMatch | null = null;
+      for (const candidate of altList) {
+        const m = matchWakeWord(candidate, nick);
+        if (m.matched) {
+          found = m;
+          break;
+        }
+      }
+      if (!found) return;
+
+      pendingMatch = found;
+      if (dispatchTimer) clearTimeout(dispatchTimer);
+      if (isFinal && found.strippedCommand) {
+        flushPending();
+      } else {
+        // Wait briefly so inline spoken commands ("hey ulton open facebook") arrive together
+        dispatchTimer = setTimeout(flushPending, found.strippedCommand ? 650 : 900);
+      }
+    };
+
+    rec.onerror = (event: any) => {
+      const code = String(event?.error || 'unknown');
+      if (stopped || code === 'aborted' || code === 'no-speech') return;
+      if (code === 'not-allowed' || code === 'service-not-allowed' || code === 'audio-capture') {
+        stopped = true;
+        callbacks.onStatus?.(false);
+        callbacks.onError?.(code, MIC_ERROR_MESSAGES[code] || `Microphone error (${code}).`);
+      }
+    };
+
+    rec.onend = () => {
+      recognition = null;
+      if (stopped) {
+        callbacks.onStatus?.(false);
+        return;
+      }
+      if (restartTimer) clearTimeout(restartTimer);
+      restartTimer = setTimeout(launch, 350);
+    };
+
+    try {
+      rec.start();
+    } catch {
+      if (!stopped) {
+        if (restartTimer) clearTimeout(restartTimer);
+        restartTimer = setTimeout(launch, 900);
+      }
+    }
+  };
+
+  launch();
+
+  return {
+    stop: () => {
+      stopped = true;
+      if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
+      if (dispatchTimer) { clearTimeout(dispatchTimer); dispatchTimer = null; }
+      try { recognition?.stop(); } catch {}
+      callbacks.onStatus?.(false);
+    },
+    abort: () => {
+      stopped = true;
+      if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
+      if (dispatchTimer) { clearTimeout(dispatchTimer); dispatchTimer = null; }
+      try { recognition?.abort(); } catch {}
+      callbacks.onStatus?.(false);
     },
   };
 }

@@ -12,7 +12,7 @@ import { analyzeForCoaching, saveCoachSettings, reportBadSuggestion } from './se
 import { setLiveMonitorEnabled } from './services/screenMonitorService';
 import { executeAuthorizedProactiveSearch } from './services/proactiveResearchService';
 import { addTask } from './services/taskService';
-import { speakText, stopSpeech, isVoiceInputSupported, startVoiceInput, primeSpeechAudio, setSpeechMuted, isSpeechMuted, type VoiceInputSession } from './services/speechService';
+import { speakText, stopSpeech, isVoiceInputSupported, startVoiceInput, startWakeWordListener, matchWakeWord, getSpeechConfig, saveSpeechConfig, syncSpeechConfigFromStorage, primeSpeechAudio, setSpeechMuted, isSpeechMuted, type VoiceInputSession } from './services/speechService';
 import { isBrowserAutomationRequest, detectEarlyNavCommand, executeEarlyAction, runBrowserAgent, stopBrowserAgent } from './services/browserAgentService';
 import { getFastChatEnabled, setFastChatEnabled } from './services/ollamaService';
 import { emitUltronEvent, onUltronEvent, setPendingOverlayPrompt } from './services/internalBus';
@@ -73,9 +73,29 @@ export default function App({ isOverlay = false }: { isOverlay?: boolean }) {
   const [overlayAgentResult, setOverlayAgentResult] = useState<BrowserAgentTaskResult | null>(null);
   const [fastMode, setFastMode] = useState<boolean>(() => getFastChatEnabled());
   const [privacyMode, setPrivacyMode] = useState(false);
+  const [wakeMode, setWakeMode] = useState<boolean>(() => getSpeechConfig().wakeWordEnabled);
+  const [wakeNickname, setWakeNickname] = useState<string>(() => getSpeechConfig().nickname);
   const incognitoActive = isIncognitoContext();
   const overlayMicRef = useRef<VoiceInputSession | null>(null);
+  const overlayWakeRef = useRef<VoiceInputSession | null>(null);
   const handleTabChange = useCallback((tab: Tab) => setActiveTab(tab), []);
+
+  useEffect(() => {
+    void syncSpeechConfigFromStorage().then((cfg) => {
+      setWakeMode(cfg.wakeWordEnabled);
+      setWakeNickname(cfg.nickname);
+    });
+    const offWake = onUltronEvent<boolean>('ultron-wake-changed', (val) => {
+      if (typeof val === 'boolean') setWakeMode(val);
+    });
+    const offNick = onUltronEvent<string>('ultron-nickname-changed', (val) => {
+      if (typeof val === 'string' && val.trim()) setWakeNickname(val.trim());
+    });
+    return () => {
+      offWake();
+      offNick();
+    };
+  }, []);
 
   useEffect(() => {
     return onUltronEvent<boolean>('ultron-fast-changed', (val) => {
@@ -202,27 +222,68 @@ export default function App({ isOverlay = false }: { isOverlay?: boolean }) {
         setCoreState('idle');
         setOverlayTranscript('');
         if (finalSpoken.trim()) {
+          const wakeParsed = matchWakeWord(finalSpoken.trim());
+          const cleanSpoken = wakeParsed.matched ? wakeParsed.strippedCommand : finalSpoken.trim();
+          if (!cleanSpoken) return;
           if (
             earlyOneShotDone &&
-            /^\s*(?:(?:scroll|page)\s+(?:down|up)|go\s+back|(?:refresh|reload)(?:\s+(?:this\s+)?(?:page|tab))?|(?:pause|resume|play|mute|unmute)(?:\s+(?:the\s+)?(?:video|audio|music|tab))?|switch\s+(?:to\s+)?(?:the\s+)?[a-z0-9 .-]{2,25}\s+tab)\s*$/i.test(finalSpoken.trim())
+            /^\s*(?:(?:scroll|page)\s+(?:down|up)|go\s+back|(?:refresh|reload)(?:\s+(?:this\s+)?(?:page|tab))?|(?:pause|resume|play|mute|unmute)(?:\s+(?:the\s+)?(?:video|audio|music|tab))?|switch\s+(?:to\s+)?(?:the\s+)?[a-z0-9 .-]{2,25}\s+tab)\s*$/i.test(cleanSpoken)
           ) {
             speakText('Done.');
             return;
           }
-          if (isBrowserAutomationRequest(finalSpoken)) {
-            void runCornerAgentTask(finalSpoken, true);
+          if (isBrowserAutomationRequest(cleanSpoken)) {
+            void runCornerAgentTask(cleanSpoken, true);
             return;
           }
-          triggerChatPromptFromOverlay(finalSpoken, true);
+          triggerChatPromptFromOverlay(cleanSpoken, true);
         }
       },
     });
   }, [overlayListening, runCornerAgentTask, triggerChatPromptFromOverlay]);
 
   useEffect(() => {
+    if (!isOverlay || !minimized || !wakeMode || overlayListening || overlayAgentBusy) {
+      overlayWakeRef.current?.abort();
+      overlayWakeRef.current = null;
+      return;
+    }
+    overlayWakeRef.current = startWakeWordListener({
+      getNickname: () => wakeNickname,
+      onError: () => {
+        overlayWakeRef.current = null;
+        const next = saveSpeechConfig({ wakeWordEnabled: false });
+        setWakeMode(next.wakeWordEnabled);
+        emitUltronEvent('ultron-wake-changed', false);
+      },
+      onWake: (command) => {
+        primeSpeechAudio();
+        if (isSpeechMuted()) setSpeechMuted(false);
+        if (command) {
+          if (isBrowserAutomationRequest(command)) {
+            void runCornerAgentTask(command, true);
+          } else {
+            triggerChatPromptFromOverlay(command, true);
+          }
+        } else {
+          overlayWakeRef.current?.abort();
+          overlayWakeRef.current = null;
+          handleToggleOverlayMic();
+        }
+      },
+    });
+    return () => {
+      overlayWakeRef.current?.abort();
+      overlayWakeRef.current = null;
+    };
+  }, [isOverlay, minimized, wakeMode, wakeNickname, overlayListening, overlayAgentBusy, runCornerAgentTask, triggerChatPromptFromOverlay, handleToggleOverlayMic]);
+
+  useEffect(() => {
     return () => {
       overlayMicRef.current?.abort();
       overlayMicRef.current = null;
+      overlayWakeRef.current?.abort();
+      overlayWakeRef.current = null;
     };
   }, []);
 
@@ -809,6 +870,18 @@ export default function App({ isOverlay = false }: { isOverlay?: boolean }) {
             title={incognitoActive ? 'Incognito protection active' : 'Toggle Strict Privacy Mode'}
           >
             <Shield className="w-2.5 h-2.5" /> PRIV:{privacyMode || incognitoActive ? 'ON' : 'STD'}
+          </button>
+          <button
+            onClick={() => {
+              primeSpeechAudio();
+              const next = saveSpeechConfig({ wakeWordEnabled: !wakeMode });
+              setWakeMode(next.wakeWordEnabled);
+              emitUltronEvent('ultron-wake-changed', next.wakeWordEnabled);
+            }}
+            className={`flex items-center gap-1 cursor-pointer ${wakeMode ? 'text-[oklch(0.75_0.18_160)] font-bold' : 'text-[oklch(0.50_0.02_260)] hover:text-white'}`}
+            title={`Toggle hands-free "Hey ${wakeNickname}" wake-word listener`}
+          >
+            HEY:{wakeMode ? wakeNickname.toUpperCase().slice(0, 8) : 'OFF'}
           </button>
           <button
             onClick={() => {

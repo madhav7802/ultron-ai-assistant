@@ -23,7 +23,7 @@ import {
   authorizeDomain,
   revokeDomain,
 } from '../services/screenMonitorService';
-import { speakText, stopSpeech, isSpeechMuted, setSpeechMuted, getSpeechConfig, saveSpeechConfig, getAvailableVoices, selectUltronVoice, getLastVoiceStatus, isVoiceInputSupported, startVoiceInput, primeSpeechAudio, ULTRON_FISH_VOICE_ID, type SpeechConfig, type VoiceMode, type FishModelTier, type VoiceInputSession } from '../services/speechService';
+import { speakText, stopSpeech, isSpeechMuted, setSpeechMuted, getSpeechConfig, saveSpeechConfig, syncSpeechConfigFromStorage, getAvailableVoices, selectUltronVoice, getLastVoiceStatus, isVoiceInputSupported, startVoiceInput, startWakeWordListener, matchWakeWord, primeSpeechAudio, ULTRON_FISH_VOICE_ID, type SpeechConfig, type VoiceMode, type FishModelTier, type VoiceInputSession } from '../services/speechService';
 import MarkdownRenderer from './MarkdownRenderer';
 import UltronCoachPanel from './UltronCoachPanel';
 import { emitUltronEvent, onUltronEvent, consumePendingOverlayPrompt } from '../services/internalBus';
@@ -192,10 +192,12 @@ export default function UltronChat() {
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [isListening, setIsListening] = useState(false);
+  const [wakeActive, setWakeActive] = useState(false);
   const [micNeedsGrant, setMicNeedsGrant] = useState(false);
   const [agentRunning, setAgentRunning] = useState(false);
   const [agentSteps, setAgentSteps] = useState<BrowserAgentStepLog[]>([]);
   const voiceSessionRef = useRef<VoiceInputSession | null>(null);
+  const wakeSessionRef = useRef<VoiceInputSession | null>(null);
   const voicePrefixRef = useRef('');
   const attachmentsRef = useRef<Attachment[]>(attachments);
   attachmentsRef.current = attachments;
@@ -338,6 +340,10 @@ export default function UltronChat() {
       setMonitorAllSitesState(await getMonitorAllSites());
       setAuthorizedDomains(await getAuthorizedDomains());
       setPrivacyModeState(await getPrivacyModeEnabled());
+      const syncedSpeech = await syncSpeechConfigFromStorage();
+      setSpeechCfg(syncedSpeech);
+      emitUltronEvent('ultron-wake-changed', syncedSpeech.wakeWordEnabled);
+      emitUltronEvent('ultron-nickname-changed', syncedSpeech.nickname);
 
       // Update welcome greeting text silently (ULTRON only speaks when the user clicks Speak)
       if (window.location.protocol === 'chrome-extension:') {
@@ -377,15 +383,81 @@ export default function UltronChat() {
       if (typeof val === 'boolean') void applyPrivacyModeToggle(val, false);
     });
     const offToggleMic = onUltronEvent('ultron-toggle-mic', () => toggleMicRef.current());
+    const offWakeSync = onUltronEvent<boolean>('ultron-wake-changed', (val) => {
+      if (typeof val === 'boolean') {
+        setSpeechCfg((cur) => (cur.wakeWordEnabled === val ? cur : saveSpeechConfig({ wakeWordEnabled: val })));
+      }
+    });
+    const offNickSync = onUltronEvent<string>('ultron-nickname-changed', (nick) => {
+      if (typeof nick === 'string' && nick.trim()) {
+        setSpeechCfg((cur) => (cur.nickname === nick ? cur : saveSpeechConfig({ nickname: nick })));
+      }
+    });
     return () => {
       offExternalPrompt();
       offFastSync();
       offPrivacySync();
       offToggleMic();
+      offWakeSync();
+      offNickSync();
       voiceSessionRef.current?.abort();
       voiceSessionRef.current = null;
+      wakeSessionRef.current?.abort();
+      wakeSessionRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    if (!speechCfg.wakeWordEnabled || isListening || isTyping) {
+      wakeSessionRef.current?.abort();
+      wakeSessionRef.current = null;
+      setWakeActive(false);
+      return;
+    }
+
+    wakeSessionRef.current = startWakeWordListener({
+      getNickname: () => speechCfg.nickname,
+      onStatus: setWakeActive,
+      onError: (code, message) => {
+        setWakeActive(false);
+        setSpeechCfg(saveSpeechConfig({ wakeWordEnabled: false }));
+        emitUltronEvent('ultron-wake-changed', false);
+        if (
+          (code === 'not-allowed' || code === 'service-not-allowed') &&
+          window.location.protocol === 'chrome-extension:' &&
+          new URLSearchParams(window.location.search).get('grantMic') !== '1'
+        ) {
+          setMicNeedsGrant(true);
+          setVoiceNotice('Chrome needs one-time mic permission in a full tab — click Allow Mic.');
+        } else {
+          setVoiceNotice(message);
+        }
+      },
+      onWake: (command, matchedPhrase) => {
+        primeSpeechAudio();
+        if (speechMuted) {
+          setSpeechMutedState(setSpeechMuted(false));
+        }
+        if (command) {
+          setVoiceNotice(`Heard "${matchedPhrase}" -> ${command}`);
+          setTimeout(() => setVoiceNotice(null), 2600);
+          runPromptRef.current(command, true);
+        } else {
+          setVoiceNotice(`Heard "${matchedPhrase}" — listening for command...`);
+          wakeSessionRef.current?.abort();
+          wakeSessionRef.current = null;
+          setWakeActive(false);
+          toggleMicRef.current();
+        }
+      },
+    });
+
+    return () => {
+      wakeSessionRef.current?.abort();
+      wakeSessionRef.current = null;
+      setWakeActive(false);
+    };
+  }, [speechCfg.wakeWordEnabled, speechCfg.nickname, isListening, isTyping]);
 
   useEffect(() => {
     if (!ollamaEnabled || ollamaStatus === 'connected') return;
@@ -826,13 +898,18 @@ export default function UltronChat() {
         setIsListening(false);
         voiceSessionRef.current = null;
         setCoreState('idle');
-        const combined = [voicePrefixRef.current, finalSpoken].filter(Boolean).join(' ').trim();
+        const rawCombined = [voicePrefixRef.current, finalSpoken].filter(Boolean).join(' ').trim();
+        const wakeStripped = matchWakeWord(finalSpoken.trim(), speechCfg.nickname);
+        const cleanedSpoken = wakeStripped.matched ? wakeStripped.strippedCommand : finalSpoken.trim();
+        const combined = wakeStripped.matched && !voicePrefixRef.current
+          ? cleanedSpoken
+          : rawCombined;
         voicePrefixRef.current = '';
         if (combined) {
           // If a pure 1-shot viewport/tab command already ran on the go while speaking, log it without running twice
           if (
             earlyActionSummary &&
-            /^\s*(?:(?:scroll|page)\s+(?:down|up)|go\s+back|(?:refresh|reload)(?:\s+(?:this\s+)?(?:page|tab))?|(?:pause|resume|play|mute|unmute)(?:\s+(?:the\s+)?(?:video|audio|music|tab))?|switch\s+(?:to\s+)?(?:the\s+)?[a-z0-9 .-]{2,25}\s+tab)\s*$/i.test(finalSpoken.trim())
+            /^\s*(?:(?:scroll|page)\s+(?:down|up)|go\s+back|(?:refresh|reload)(?:\s+(?:this\s+)?(?:page|tab))?|(?:pause|resume|play|mute|unmute)(?:\s+(?:the\s+)?(?:video|audio|music|tab))?|switch\s+(?:to\s+)?(?:the\s+)?[a-z0-9 .-]{2,25}\s+tab)\s*$/i.test(cleanedSpoken)
           ) {
             const msgId = crypto.randomUUID();
             setMessages((prev) => [
@@ -1183,6 +1260,22 @@ export default function UltronChat() {
           </button>
         </div>
         <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => {
+              primeSpeechAudio();
+              const next = saveSpeechConfig({ wakeWordEnabled: !speechCfg.wakeWordEnabled });
+              setSpeechCfg(next);
+              emitUltronEvent('ultron-wake-changed', next.wakeWordEnabled);
+            }}
+            className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[8px] font-mono cursor-pointer ${
+              speechCfg.wakeWordEnabled
+                ? (wakeActive ? 'bg-[oklch(0.55_0.15_150/0.25)] text-[oklch(0.75_0.18_160)] font-bold' : 'text-[oklch(0.75_0.18_160)]')
+                : 'text-[oklch(0.55_0.02_260)] hover:text-white hover:bg-[#121324]'
+            }`}
+            title={`Hands-free wake word ("Hey ${speechCfg.nickname}") — click to ${speechCfg.wakeWordEnabled ? 'disable' : 'enable'}`}
+          >
+            HEY:{speechCfg.wakeWordEnabled ? speechCfg.nickname.toUpperCase().slice(0, 8) : 'OFF'}
+          </button>
           <button
             onClick={handleToggleMic}
             disabled={isTyping && !isListening}
@@ -1699,6 +1792,40 @@ export default function UltronChat() {
                 className="accent-[oklch(0.60_0.24_25)] cursor-pointer"
               />
             </label>
+
+            <div className="bg-[#101124] px-2 py-1.5 rounded-lg border border-[oklch(0.60_0.24_25/0.15)] space-y-1.5">
+              <label className="flex items-center justify-between cursor-pointer">
+                <span className="text-[8.5px] text-[oklch(0.85_0.01_20)]">
+                  Hands-Free Wake Word (<span className="text-[oklch(0.75_0.18_160)] font-mono">"Hey {speechCfg.nickname}"</span>)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={speechCfg.wakeWordEnabled}
+                  onChange={(e) => {
+                    primeSpeechAudio();
+                    const next = saveSpeechConfig({ wakeWordEnabled: e.target.checked });
+                    setSpeechCfg(next);
+                    emitUltronEvent('ultron-wake-changed', next.wakeWordEnabled);
+                  }}
+                  className="accent-[oklch(0.60_0.24_25)] cursor-pointer"
+                />
+              </label>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[8px] font-mono text-[oklch(0.55_0.02_260)] shrink-0">NICKNAME</span>
+                <input
+                  type="text"
+                  value={speechCfg.nickname}
+                  onChange={(e) => {
+                    const next = saveSpeechConfig({ nickname: e.target.value });
+                    setSpeechCfg(next);
+                    emitUltronEvent('ultron-nickname-changed', next.nickname);
+                  }}
+                  placeholder="Ultron (e.g. Jarvis, Nova)"
+                  className="flex-1 px-2 py-0.5 rounded bg-[#0a0a18] border border-[oklch(0.60_0.24_25/0.2)] text-[8.5px] font-mono text-white focus:outline-none"
+                  title="Custom wake-word nickname — supports Ultron/Ulton plus any name you set"
+                />
+              </div>
+            </div>
           </div>
 
           <div className="bg-[#101124] px-2.5 py-2 rounded-lg border border-[oklch(0.65_0.20_160/0.25)] space-y-2">
