@@ -1,7 +1,7 @@
 import { defineBackground } from '#imports';
 import { searchWeb, scrapeWebPage } from '../src/services/searchService';
 import { savePageData } from '../src/services/dataCollector';
-import { getOllamaConfig, getComputeOptionsAsync, isForegroundBusy } from '../src/services/ollamaService';
+import { getOllamaConfig, getComputeOptionsAsync, isForegroundBusy, resolveLocalFallbackModel } from '../src/services/ollamaService';
 import { buildPersonalityStyle } from '../src/services/personalityService';
 import { containsSensitiveData, hasPromptInjection } from '../src/services/memoryService';
 import { sanitizeHttpUrl } from '../src/services/securityService';
@@ -243,25 +243,34 @@ async function handleOllamaChatProxy(payload: {
     const clampedPredict = typeof payload.numPredict === 'number'
       ? Math.min(4096, Math.max(200, Math.round(payload.numPredict)))
       : 1200;
-    const res = await fetch(`${cfg.baseUrl}/api/chat`, {
+    const requestProxyChat = async (targetModel: string, opts: Record<string, number>) => fetch(`${cfg.baseUrl}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model,
+        model: targetModel,
         messages: payload.messages || [],
         stream: false,
         keep_alive: '30m',
-        ...(model.startsWith('gemma4') ? { think: false } : {}),
+        ...(targetModel.startsWith('gemma4') ? { think: false } : {}),
         options: {
           temperature: payload.temperature ?? cfg.temperature,
           top_p: 0.85,
           repeat_penalty: 1.1,
-          ...(payload.computeOpts || {}),
+          ...opts,
           num_predict: clampedPredict,
         },
       }),
       signal: AbortSignal.timeout(120000),
     });
+
+    let res = await requestProxyChat(model, payload.computeOpts || {});
+    if (!res.ok && (res.status === 402 || /[-:]cloud$/i.test(model))) {
+      const localModel = await resolveLocalFallbackModel(model);
+      if (localModel) {
+        const localCompute = await getComputeOptionsAsync(localModel);
+        res = await requestProxyChat(localModel, localCompute);
+      }
+    }
     if (!res.ok) return { ok: false, error: `Ollama HTTP ${res.status}` };
     const data = await res.json();
     const clean = String(data?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();

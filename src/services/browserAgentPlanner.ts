@@ -3,7 +3,7 @@ import type {
   BrowserAgentStepLog,
   BrowserPageState,
 } from '../types/ultron';
-import { getComputeOptionsAsync, getOllamaConfig } from './ollamaService';
+import { getComputeOptionsAsync, getOllamaConfig, resolveLocalFallbackModel } from './ollamaService';
 import { hasPromptInjection } from './memoryService';
 import { isCodeCreationRequest } from './codeProjectService';
 
@@ -699,27 +699,37 @@ export async function planNextBrowserStep(
   }
 
   try {
-    const computeOpts = await getComputeOptionsAsync(cfg.model);
-    const res = await fetch(`${cfg.baseUrl}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: cfg.model,
-        stream: false,
-        format: 'json',
-        keep_alive: '30m',
-        ...(cfg.model.startsWith('gemma4') ? { think: false } : {}),
-        options: { temperature: 0.1, top_p: 0.85, ...computeOpts, num_predict: 160 },
-        messages: [
-          {
-            role: 'system',
-            content: 'You are ULTRON Browser Operator working directly inside web apps like a real user. Inspect ELEMENTS (including dialog controls, checkboxes/switches, rich-text editors, buttons, tabs) and pick the best next JSON action (`click`, `type`, `select_option`, `press_key`, `scroll`, `switch_tab`, `new_tab`, `close_tab`, `open_url`, `wait`, `done`). Use `done` as soon as GOAL is achieved. Output ONLY valid JSON.',
-          },
-          { role: 'user', content: formatCompactState(goal, state, steps) },
-        ],
-      }),
-      signal: AbortSignal.timeout(45000),
-    });
+    const requestPlan = async (modelName: string) => {
+      const computeOpts = await getComputeOptionsAsync(modelName);
+      return fetch(`${cfg.baseUrl}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: modelName,
+          stream: false,
+          format: 'json',
+          keep_alive: '30m',
+          ...(modelName.startsWith('gemma4') ? { think: false } : {}),
+          options: { temperature: 0.1, top_p: 0.85, ...computeOpts, num_predict: 160 },
+          messages: [
+            {
+              role: 'system',
+              content: 'You are ULTRON Browser Operator working directly inside web apps like a real user. Inspect ELEMENTS (including dialog controls, checkboxes/switches, rich-text editors, buttons, tabs) and pick the best next JSON action (`click`, `type`, `select_option`, `press_key`, `scroll`, `switch_tab`, `new_tab`, `close_tab`, `open_url`, `wait`, `done`). Use `done` as soon as GOAL is achieved. Output ONLY valid JSON.',
+            },
+            { role: 'user', content: formatCompactState(goal, state, steps) },
+          ],
+        }),
+        signal: AbortSignal.timeout(45000),
+      });
+    };
+
+    let res = await requestPlan(cfg.model);
+    if (!res.ok && (res.status === 402 || /[-:]cloud$/i.test(cfg.model))) {
+      const localModel = await resolveLocalFallbackModel(cfg.model);
+      if (localModel) {
+        res = await requestPlan(localModel);
+      }
+    }
     if (!res.ok) {
       const heuristic = heuristicDomFallback(goal, state, steps);
       if (heuristic) return { action: heuristic };

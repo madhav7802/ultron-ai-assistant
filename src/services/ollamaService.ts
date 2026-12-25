@@ -53,12 +53,29 @@ async function applyConnectedModels(
     cfg.baseUrl = connectedUrl;
     await saveConfig(cfg);
   }
-  const models = modelsRaw.sort((a, b) => (b.size ?? 0) - (a.size ?? 0)).map((m) => m.name);
-  if (models.length > 0 && (!cfg.model || !models.includes(cfg.model))) {
-    cfg.model = models.find((m) => /gemma4:12b/i.test(m)) || models[0];
+  const sorted = [...modelsRaw].sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
+  const localModels = sorted.filter((m) => !/[-:]cloud$/i.test(m.name) && (m.size ?? 0) > 100_000_000).map((m) => m.name);
+  const allModels = sorted.map((m) => m.name);
+  const preferLocal = localModels.find((m) => /gemma4:12b/i.test(m)) || localModels[0];
+  if (allModels.length > 0 && (!cfg.model || !allModels.includes(cfg.model) || (/[-:]cloud$/i.test(cfg.model) && Boolean(preferLocal)))) {
+    cfg.model = preferLocal || allModels[0];
     await saveConfig(cfg);
   }
   return true;
+}
+
+export async function resolveLocalFallbackModel(failedModel?: string): Promise<string | null> {
+  const cfg = await getConfig();
+  const models = await listOllamaModels();
+  const local = models.filter(
+    (m) => m.name !== failedModel && !/[-:]cloud$/i.test(m.name) && (m.size ?? 0) > 100_000_000,
+  );
+  if (local.length === 0) return null;
+  const picked = local.find((m) => /gemma4:12b/i.test(m.name))?.name
+    || local.find((m) => /qwen3:4b|gemma3:4b/i.test(m.name))?.name
+    || local[0].name;
+  await saveConfig({ ...cfg, model: picked });
+  return picked;
 }
 
 export async function checkOllamaHealth(): Promise<boolean> {
@@ -455,6 +472,31 @@ export async function chatWithOllama(
       }),
       signal: AbortSignal.timeout(180000),
     });
+    if (!res.ok && (res.status === 402 || /[-:]cloud$/i.test(cfg.model))) {
+      const localModel = await resolveLocalFallbackModel(cfg.model);
+      if (localModel) {
+        const localCompute = await getComputeOptionsAsync(localModel);
+        res = await fetch(`${cfg.baseUrl}/api/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: localModel,
+            messages: fullMessages,
+            stream: true,
+            keep_alive: '30m',
+            ...(localModel.startsWith('gemma4') ? { think: false } : {}),
+            options: {
+              temperature: cfg.temperature,
+              top_p: 0.85,
+              repeat_penalty: 1.1,
+              ...localCompute,
+              num_predict: numPredict,
+            },
+          }),
+          signal: AbortSignal.timeout(180000),
+        });
+      }
+    }
     if (!res.ok || !res.body) throw new Error(`Ollama error ${res.status}`);
 
     const reader = res.body.getReader();
@@ -526,7 +568,7 @@ export async function chatWithOllamaSync(messages: OllamaChatMessage[]): Promise
 
   await setForegroundBusy(true);
   try {
-    const res = await fetch(`${cfg.baseUrl}/api/chat`, {
+    let res = await fetch(`${cfg.baseUrl}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -545,6 +587,31 @@ export async function chatWithOllamaSync(messages: OllamaChatMessage[]): Promise
       }),
       signal: AbortSignal.timeout(180000),
     });
+    if (!res.ok && (res.status === 402 || /[-:]cloud$/i.test(cfg.model))) {
+      const localModel = await resolveLocalFallbackModel(cfg.model);
+      if (localModel) {
+        const localCompute = await getComputeOptionsAsync(localModel);
+        res = await fetch(`${cfg.baseUrl}/api/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: localModel,
+            messages: fullMessages,
+            stream: false,
+            keep_alive: '30m',
+            ...(localModel.startsWith('gemma4') ? { think: false } : {}),
+            options: {
+              temperature: cfg.temperature,
+              top_p: 0.85,
+              repeat_penalty: 1.1,
+              ...localCompute,
+              num_predict: numPredict,
+            },
+          }),
+          signal: AbortSignal.timeout(180000),
+        });
+      }
+    }
     if (!res.ok) throw new Error(`Ollama error ${res.status}`);
     const data = await res.json();
     const clean = (data.message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
