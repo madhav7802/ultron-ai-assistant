@@ -173,7 +173,7 @@ export function isBrowserAutomationRequest(input: string): boolean {
   if (isCodeCreationRequest(trimmed) && !explicitlyBrowserScoped) {
     return false;
   }
-  return APP_NAV_RE.test(trimmed) || UI_ACTION_RE.test(trimmed);
+  return APP_NAV_RE.test(trimmed) || UI_ACTION_RE.test(trimmed) || Boolean(extractUnknownSiteTarget(trimmed));
 }
 
 /**
@@ -219,7 +219,55 @@ export function detectEarlyNavCommand(partialText: string): { key: string; actio
   return null;
 }
 
+const NON_WEBSITE_TARGET_RE = /^(?:new\s+tab|a\s+new\s+tab|tab|this\s+(?:tab|page|site|app)|the\s+(?:tab|page)|link|first\s+\S+|second\s+\S+|third\s+\S+|top\s+\S+|next\s+\S+|result|video|settings|downloads|extensions|history|bookmarks|file|files|folder|directory|terminal|console|cmd|powershell|vscode|code|notepad|calculator|browser|web|internet|it|that|this|me|my|up)$/i;
+
+export function extractUnknownSiteTarget(goal: string): { siteQuery: string; searchQuery?: string } | null {
+  const trimmed = goal.trim();
+  if (!trimmed || trimmed.length < 5) return null;
+  if (UI_ACTION_RE.test(trimmed) || isCodeCreationRequest(trimmed)) return null;
+  if (inferInitialNavigationUrl(trimmed, '') !== null) return null;
+
+  let siteRaw = '';
+  let searchRaw = '';
+
+  const lookOn = trimmed.match(new RegExp(`^(?:please\\s+)?(?:search|look\\s+up|find)\\s+(?:for\\s+)?(.+?)\\s+(?:on|in)\\s+${SITE_PREFIX_RE}([a-z0-9][a-z0-9 .-]{1,36})$`, 'i'));
+  const siteFor = trimmed.match(new RegExp(`^(?:please\\s+)?(?:search|look\\s+up)\\s+${SITE_PREFIX_RE}([a-z0-9][a-z0-9-]{1,32})\\s+for\\s+(.+)$`, 'i'));
+  const openSite = trimmed.match(new RegExp(`^(?:please\\s+|can\\s+you\\s+|could\\s+you\\s+)?(?:open(?:\\s+up)?|go\\s+to|take\\s+me\\s+to|head\\s+to|navigate\\s+to|visit|launch|load|pull\\s+up|bring\\s+up|browse)\\s+${SITE_PREFIX_RE}([a-z0-9][a-z0-9 .-]{1,40}?)(?:\\s+(?:and|to)\\s+(?:search(?:\\s+for)?|look\\s+up|find)\\s+(.+))?$`, 'i'));
+
+  if (lookOn) {
+    searchRaw = lookOn[1];
+    siteRaw = lookOn[2];
+  } else if (siteFor) {
+    siteRaw = siteFor[1];
+    searchRaw = siteFor[2];
+  } else if (openSite) {
+    siteRaw = openSite[1];
+    searchRaw = openSite[2] || '';
+  }
+
+  const cleanSite = siteRaw
+    .replace(/\b(?:website|site|homepage|home\s+page|page|web\s*app|app|portal)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!cleanSite || cleanSite.length < 2 || NON_WEBSITE_TARGET_RE.test(cleanSite)) return null;
+  if (cleanSite.split(/\s+/).length > 4) return null;
+
+  const cleanSearch = searchRaw.replace(/^(?:for)\s+/i, '').trim();
+  return {
+    siteQuery: cleanSite,
+    ...(cleanSearch.length >= 2 ? { searchQuery: cleanSearch } : {}),
+  };
+}
+
 function extractAnySiteSearchQuery(goal: string): string | null {
+  const unknown = extractUnknownSiteTarget(goal);
+  if (unknown?.searchQuery) return unknown.searchQuery;
+
+  const siteFor = goal.match(/^\s*(?:search|look\s+up)\s+(?:the\s+)?(?:(?:website|site|app|page)\s+)?[a-z0-9.-]{2,40}\s+for\s+["']?(.+?)["']?$/i);
+  const siteForQ = siteFor?.[1]?.trim();
+  if (siteForQ && siteForQ.length >= 2) return siteForQ;
+
   const m = goal.match(/\b(?:and\s+)?(?:search(?:\s+for)?|look\s+up|find)\s+["']?(.+?)["']?(?:\s+(?:on|in)\s+\S+|\s+and\s+(?:open|click)\b|$)/i);
   const q = (m?.[1] || '')
     .replace(/^(?:the\s+)?(?:for|on|in)\s+/i, '')
@@ -745,6 +793,39 @@ export async function planNextBrowserStep(
     }
     return { action: parsed };
   } catch (err) {
+    if (/[-:]cloud$/i.test(cfg.model)) {
+      const localModel = await resolveLocalFallbackModel(cfg.model);
+      if (localModel) {
+        try {
+          const computeOpts = await getComputeOptionsAsync(localModel);
+          const retryRes = await fetch(`${cfg.baseUrl}/api/chat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: localModel,
+              stream: false,
+              format: 'json',
+              keep_alive: '30m',
+              options: { temperature: 0.1, top_p: 0.85, ...computeOpts, num_predict: 160 },
+              messages: [
+                {
+                  role: 'system',
+                  content: 'You are ULTRON Browser Operator working directly inside web apps like a real user. Inspect ELEMENTS and pick the best next JSON action. Output ONLY valid JSON.',
+                },
+                { role: 'user', content: formatCompactState(goal, state, steps) },
+              ],
+            }),
+            signal: AbortSignal.timeout(45000),
+          });
+          if (retryRes.ok) {
+            const retryData = await retryRes.json();
+            const retryRaw = String(retryData?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+            const retryParsed = parseAgentAction(retryRaw);
+            if (retryParsed) return { action: retryParsed };
+          }
+        } catch {}
+      }
+    }
     const heuristic = heuristicDomFallback(goal, state, steps);
     if (heuristic) return { action: heuristic };
     return { action: null, error: err instanceof Error ? err.message : 'Ollama planning error' };

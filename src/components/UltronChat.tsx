@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, type DragEvent } from 'react';
 import { Bot, User, Cpu, Search, Database, Brain, Zap, Bug, Code, Paperclip, FileText, Settings, Shield, RotateCcw, Check, Trash2, X, Volume2, VolumeX, Square, Copy, Pencil, Globe, Mic, MicOff } from 'lucide-react';
 import type { UltronMessage, OllamaStatus, OllamaModel, PersonalityProfile, MemoryEntry, BrowserAgentAction, BrowserAgentStepLog } from '../types/ultron';
 import { generateResponse, generateStreamingResponse } from '../services/knowledgeBase';
-import { isBrowserAutomationRequest, detectEarlyNavCommand, executeEarlyAction, runBrowserAgent, stopBrowserAgent } from '../services/browserAgentService';
+import { isBrowserAutomationRequest, detectEarlyNavCommand, executeEarlyAction, runBrowserAgent, stopBrowserAgent, tryDeterministicStep } from '../services/browserAgentService';
 import { getWebAccessEnabled, setWebAccessEnabled } from '../services/searchService';
 import { getActiveTabData } from '../services/dataCollector';
 import { getOllamaConfig, setOllamaConfig, checkOllamaHealth, getOllamaStatus, listOllamaModels, pullOllamaModel, RECOMMENDED_BIG_MODELS, getComputeMode, setComputeMode, getFastChatEnabled, setFastChatEnabled, getComputeProfileSummary, warmupOllamaModel, getRunningComputeTelemetry, getLastComputeTelemetry, fileToBase64, type ComputeMode, type ComputeTelemetry } from '../services/ollamaService';
@@ -480,6 +480,7 @@ export default function UltronChat() {
     goal: string,
     speakReply = false,
     confirmed?: { actionKey: string; action: BrowserAgentAction },
+    portalPreOpen?: { url: string; blocked: boolean },
   ) => {
     setAgentRunning(true);
     setAgentSteps([]);
@@ -494,6 +495,8 @@ export default function UltronChat() {
       const res = await runBrowserAgent(goal, {
         approvedActionKey: confirmed?.actionKey,
         confirmedAction: confirmed?.action,
+        preOpenedUrl: portalPreOpen?.url,
+        preOpenedBlocked: portalPreOpen?.blocked,
         onStep: (step) => {
           liveSteps.push(step);
           setAgentSteps([...liveSteps]);
@@ -558,9 +561,10 @@ export default function UltronChat() {
     validImages: string[] = [],
     attachedContext?: string,
     speakReply = false,
+    portalPreOpen?: { url: string; blocked: boolean },
   ) => {
     if (validImages.length === 0 && !attachedContext && isBrowserAutomationRequest(effectivePrompt)) {
-      await runBrowserAutomationTurn(effectivePrompt, speakReply);
+      await runBrowserAutomationTurn(effectivePrompt, speakReply, undefined, portalPreOpen);
       return;
     }
 
@@ -701,13 +705,42 @@ export default function UltronChat() {
     setAttachments([]);
     setFileNotice(null);
 
+    // When running in standalone web portal (no Chrome extension APIs), open target website synchronously
+    // inside the user click/Enter gesture before async file reads so Chrome does not popup-block the new tab.
+    let portalPreOpen: { url: string; blocked: boolean } | undefined;
+    if (
+      pendingAttachments.length === 0
+      && (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage)
+      && isBrowserAutomationRequest(effectivePrompt)
+    ) {
+      const syncAct = tryDeterministicStep(effectivePrompt, {
+        tabId: 0,
+        url: window.location.href,
+        title: document.title,
+        scrollY: 0,
+        maxScrollY: 0,
+        textExcerpt: '',
+        elements: [],
+        openTabs: [],
+      }, []);
+      const candidateUrl = syncAct?.type === 'open_url'
+        ? syncAct.url
+        : syncAct?.type === 'new_tab' && syncAct.url
+          ? syncAct.url
+          : undefined;
+      if (candidateUrl && /^https?:\/\//i.test(candidateUrl)) {
+        const openedWin = window.open(candidateUrl, '_blank', 'noopener,noreferrer');
+        portalPreOpen = { url: candidateUrl, blocked: !openedWin };
+      }
+    }
+
     const [images, attachedContext] = await Promise.all([
       Promise.all(pendingAttachments.filter((a) => a.type === 'image').map((a) => fileToBase64(a.file).catch(() => ''))),
       readAttachmentContext(pendingAttachments),
     ]);
     const validImages = images.filter(Boolean);
 
-    await executeAssistantTurn(effectivePrompt, turns, validImages, attachedContext, speakReply);
+    await executeAssistantTurn(effectivePrompt, turns, validImages, attachedContext, speakReply, portalPreOpen);
   };
 
   const handleSend = async () => {

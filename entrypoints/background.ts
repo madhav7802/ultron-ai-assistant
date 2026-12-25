@@ -4,7 +4,7 @@ import { savePageData } from '../src/services/dataCollector';
 import { getOllamaConfig, getComputeOptionsAsync, isForegroundBusy, resolveLocalFallbackModel } from '../src/services/ollamaService';
 import { buildPersonalityStyle } from '../src/services/personalityService';
 import { containsSensitiveData, hasPromptInjection } from '../src/services/memoryService';
-import { sanitizeHttpUrl } from '../src/services/securityService';
+import { sanitizeHttpUrl, isSafePublicWebUrl } from '../src/services/securityService';
 import { isTrackingBlocked, stripUrlQuery } from '../src/services/privacyService';
 import {
   getLiveMonitorEnabled,
@@ -12,7 +12,7 @@ import {
   isUrlAuthorizedForMonitoring,
 } from '../src/services/screenMonitorService';
 import { sanitizePublicQuery } from '../src/services/proactiveResearchService';
-import { planNextBrowserStep, detectRiskyAction } from '../src/services/browserAgentPlanner';
+import { planNextBrowserStep, detectRiskyAction, tryDeterministicStep, extractUnknownSiteTarget } from '../src/services/browserAgentPlanner';
 import type {
   BrowserAgentAction,
   BrowserAgentStepLog,
@@ -966,19 +966,59 @@ async function runBackgroundBrowserAgent(
       action = pendingConfirmed;
       pendingConfirmed = undefined;
     } else {
-      const planned = await planNextBrowserStep(goal, state, steps);
-      if (planned.error && !planned.action) {
-        const errRes: BrowserAgentTaskResult = {
-          ok: false,
-          summary: planned.error,
-          steps,
-          finalUrl: state.url,
-          finalTitle: state.title,
-        };
-        broadcastProgress(false);
-        return errRes;
+      const fastAction = tryDeterministicStep(goal, state, steps);
+      if (fastAction) {
+        action = fastAction;
+      } else if (steps.length === 0) {
+        const unknownSite = extractUnknownSiteTarget(goal);
+        if (unknownSite) {
+          const slug = unknownSite.siteQuery.toLowerCase().replace(/[^a-z0-9]/g, '');
+          let resolvedUrl: string | null = null;
+          try {
+            const results = await searchWeb(`${unknownSite.siteQuery} official website`);
+            const safeResults = results.filter((r) => r.url && sanitizeHttpUrl(r.url) && isSafePublicWebUrl(r.url));
+            const brandMatch = safeResults.find((r) => {
+              try {
+                return new URL(r.url).hostname.toLowerCase().replace(/[^a-z0-9]/g, '').includes(slug);
+              } catch {
+                return false;
+              }
+            }) || safeResults[0];
+            if (brandMatch?.url) {
+              try {
+                const parsed = new URL(brandMatch.url);
+                resolvedUrl = parsed.hostname.toLowerCase().replace(/[^a-z0-9]/g, '').includes(slug)
+                  ? parsed.origin
+                  : brandMatch.url;
+              } catch {
+                resolvedUrl = brandMatch.url;
+              }
+            }
+          } catch {}
+          if (!resolvedUrl && /^[a-z0-9-]{2,32}$/i.test(unknownSite.siteQuery.replace(/\s+/g, ''))) {
+            resolvedUrl = sanitizeHttpUrl(`https://www.${unknownSite.siteQuery.replace(/\s+/g, '').toLowerCase()}.com`);
+          }
+          if (resolvedUrl) {
+            action = { type: 'open_url', url: resolvedUrl };
+          }
+        }
       }
-      action = planned.action;
+
+      if (!action) {
+        const planned = await planNextBrowserStep(goal, state, steps);
+        if (planned.error && !planned.action) {
+          const errRes: BrowserAgentTaskResult = {
+            ok: false,
+            summary: planned.error,
+            steps,
+            finalUrl: state.url,
+            finalTitle: state.title,
+          };
+          broadcastProgress(false);
+          return errRes;
+        }
+        action = planned.action;
+      }
     }
 
     if (myToken !== _bgAgentToken) {

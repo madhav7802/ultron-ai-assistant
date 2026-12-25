@@ -44,9 +44,41 @@ export async function runBrowserAgent(
     approvedActionKey?: string;
     confirmedAction?: BrowserAgentAction;
     maxSteps?: number;
+    preOpenedUrl?: string;
+    preOpenedBlocked?: boolean;
   },
 ): Promise<BrowserAgentTaskResult> {
   if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
+    if (options?.preOpenedUrl) {
+      const targetUrl = sanitizeHttpUrl(options.preOpenedUrl);
+      if (targetUrl) {
+        if (options.preOpenedBlocked) {
+          return {
+            ok: false,
+            summary: `Browser popup blocker stopped automatic opening of [${targetUrl}](${targetUrl}) — allow popups for this page or load the Chrome extension to open tabs directly.`,
+            steps: [],
+            finalUrl: targetUrl,
+            finalTitle: targetUrl,
+          };
+        }
+        return {
+          ok: true,
+          summary: `Opened [${targetUrl}](${targetUrl}) in a new browser tab.`,
+          steps: [{
+            step: 1,
+            action: 'open_url',
+            target: targetUrl,
+            result: `Opened ${targetUrl}`,
+            url: targetUrl,
+            ok: true,
+            timestamp: Date.now(),
+          }],
+          finalUrl: targetUrl,
+          finalTitle: targetUrl,
+        };
+      }
+    }
+
     const fallbackUrlAction = typeof window !== 'undefined'
       ? tryDeterministicStep(goal, {
           tabId: 0,
@@ -63,7 +95,16 @@ export async function runBrowserAgent(
     if (fallbackUrlAction && (fallbackUrlAction.type === 'open_url' || (fallbackUrlAction.type === 'new_tab' && fallbackUrlAction.url))) {
       const targetUrl = sanitizeHttpUrl(fallbackUrlAction.url || '');
       if (targetUrl) {
-        window.open(targetUrl, '_blank', 'noopener,noreferrer');
+        const openedWin = window.open(targetUrl, '_blank', 'noopener,noreferrer');
+        if (!openedWin) {
+          return {
+            ok: false,
+            summary: `Popup blocker prevented opening [${targetUrl}](${targetUrl}) automatically from the web portal — allow popups or use the ULTRON Chrome extension to open websites directly.`,
+            steps: [],
+            finalUrl: targetUrl,
+            finalTitle: targetUrl,
+          };
+        }
         return {
           ok: true,
           summary: `Opened [${targetUrl}](${targetUrl}) in a new browser tab.`,
