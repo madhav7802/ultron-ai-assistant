@@ -7,7 +7,7 @@ import { extractSafeCoachSnapshot, getCoachSettings } from '../src/services/coac
 import { captureVisibleScreenContext, generateScreenRemark, getLiveMonitorEnabled, isUrlAuthorizedForMonitoring } from '../src/services/screenMonitorService';
 import { performProactiveResearchCheck } from '../src/services/proactiveResearchService';
 import { containsSensitiveData } from '../src/services/memoryService';
-import { emitUltronEvent } from '../src/services/internalBus';
+import { emitUltronEvent, setPendingScreenRemark } from '../src/services/internalBus';
 import { isIncognitoContext, isTrackingBlocked, PRIVACY_MODE_KEY, stripUrlQuery } from '../src/services/privacyService';
 import type { ScreenObservation } from '../src/types/ultron';
 
@@ -119,7 +119,9 @@ export default defineContentScript({
       // Monitor Single Page Application navigation
       const checkNavigation = () => {
         if (window.location.href !== lastCollectedUrl) {
+          lastCollectedUrl = window.location.href;
           setTimeout(() => void collect(), 800);
+          scheduleScreenRemark('load', 1100);
         }
       };
       window.addEventListener('popstate', checkNavigation);
@@ -186,13 +188,40 @@ export default defineContentScript({
           emitUltronEvent('ultron-proactive-research', research);
         }
         if (remark) {
+          setPendingScreenRemark(remark);
           emitUltronEvent('ultron-screen-remark', remark);
         }
       }, delayMs);
     }
 
+    // Mount Shadow DOM overlay on <html> so SPA frameworks replacing <body> cannot drop popups
+    const ui = await createShadowRootUi(ctx, {
+      name: 'ultron-ai-assistant',
+      position: 'overlay',
+      anchor: 'html',
+      zIndex: 2147483647,
+      onMount: (container) => {
+        const app = document.createElement('div');
+        app.id = 'ultron-shadow-root';
+        container.append(app);
+        const root = ReactDOM.createRoot(app);
+        root.render(<App isOverlay={true} />);
+        return root;
+      },
+      onRemove: (root) => { root?.unmount(); },
+    });
+
+    ui.mount();
+
     if (!incognitoBlocked) {
-      scheduleScreenRemark('load', 1800);
+      scheduleScreenRemark('load', 1200);
+
+      // Re-trigger initial remark when switching to a tab originally loaded in the background
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && !lastSignature) {
+          scheduleScreenRemark('load', 700);
+        }
+      });
 
       const checkinInterval = setInterval(() => {
         if (document.visibilityState === 'visible') {
@@ -251,23 +280,5 @@ export default defineContentScript({
         scheduleScreenRemark('selection', 400);
       });
     }
-
-    const ui = await createShadowRootUi(ctx, {
-      name: 'ultron-ai-assistant',
-      position: 'overlay',
-      anchor: 'body',
-      zIndex: 2147483647,
-      onMount: (container) => {
-        const app = document.createElement('div');
-        app.id = 'ultron-shadow-root';
-        container.append(app);
-        const root = ReactDOM.createRoot(app);
-        root.render(<App isOverlay={true} />);
-        return root;
-      },
-      onRemove: (root) => { root?.unmount(); },
-    });
-
-    ui.mount();
   },
 });

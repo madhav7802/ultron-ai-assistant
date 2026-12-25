@@ -135,19 +135,21 @@ export function captureVisibleScreenContext(
   const headings: string[] = [];
   const snippets: string[] = [];
 
-  doc.querySelectorAll('h1, h2, h3').forEach((el) => {
+  doc.querySelectorAll('h1, h2, h3, h4, [role="heading"], #video-title').forEach((el) => {
     if (headings.length >= 4) return;
-    if (el.closest(PRIVATE_CONTAINER_SELECTOR)) return;
+    if (el.closest(PRIVATE_CONTAINER_SELECTOR) || el.closest('ultron-ai-assistant, #ultron-shadow-root')) return;
     const r = el.getBoundingClientRect();
-    if (r.bottom >= -120 && r.top <= vh + 120) {
+    if (r.width > 0 && r.height > 0 && r.bottom >= -120 && r.top <= vh + 120) {
       const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
-      if (t.length >= 4 && !containsSensitiveData(t) && !hasPromptInjection(t)) headings.push(t.slice(0, 90));
+      if (t.length >= 4 && !headings.includes(t.slice(0, 90)) && !containsSensitiveData(t) && !hasPromptInjection(t)) {
+        headings.push(t.slice(0, 90));
+      }
     }
   });
 
-  doc.querySelectorAll('p, article, li, pre, code').forEach((el) => {
+  doc.querySelectorAll('p, article, li, pre, code, main section, [role="main"] p, [data-testid="tweetText"], [role="listitem"]').forEach((el) => {
     if (snippets.join(' ').length > 1000) return;
-    if (el.closest(PRIVATE_CONTAINER_SELECTOR)) return;
+    if (el.closest(PRIVATE_CONTAINER_SELECTOR) || el.closest('ultron-ai-assistant, #ultron-shadow-root')) return;
     const r = el.getBoundingClientRect();
     if (r.height > 0 && r.bottom >= 0 && r.top <= vh) {
       const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
@@ -156,6 +158,17 @@ export function captureVisibleScreenContext(
       }
     }
   });
+
+  // SPA fallback: capture visible text on div/span-heavy web apps (e.g. YouTube, Google Search, React dashboards)
+  if (snippets.length === 0) {
+    const mainRoot = (doc.querySelector('main, [role="main"], #main, #content, #app, #root') || doc.body) as HTMLElement | null;
+    if (mainRoot && !mainRoot.closest(PRIVATE_CONTAINER_SELECTOR)) {
+      const rawBody = (mainRoot.innerText || mainRoot.textContent || '').replace(/\s+/g, ' ').trim();
+      if (rawBody.length >= 20 && !containsSensitiveData(rawBody) && !hasPromptInjection(rawBody)) {
+        snippets.push(rawBody.slice(0, 750));
+      }
+    }
+  }
 
   const codeLanguages: string[] = [];
   doc.querySelectorAll('pre code, pre').forEach((el) => {
@@ -249,10 +262,13 @@ function buildFallbackRemark(obs: ScreenObservation): ScreenRemark {
 
 export async function generateScreenRemark(obs: ScreenObservation): Promise<ScreenRemark> {
   const baseActions = buildSuggestedActions(obs);
-  // Query local Ollama through background worker to avoid HTTPS page mixed-content blocks
+  // Query local Ollama through background worker with a tight 3.5s budget so pop-ups always appear promptly across every site
   if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
     try {
-      const res = await chrome.runtime.sendMessage({ type: 'ULTRON_SCREEN_REMARK', screen: obs });
+      const res = await Promise.race([
+        chrome.runtime.sendMessage({ type: 'ULTRON_SCREEN_REMARK', screen: obs }) as Promise<any>,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 3500)),
+      ]);
       const rawText = typeof res?.remark === 'string' ? res.remark : '';
       if (rawText && !hasPromptInjection(rawText)) {
         const category: ScreenRemark['category'] =

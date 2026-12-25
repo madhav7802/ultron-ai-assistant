@@ -15,7 +15,7 @@ import { addTask } from './services/taskService';
 import { speakText, stopSpeech, isVoiceInputSupported, startVoiceInput, startWakeWordListener, matchWakeWord, getSpeechConfig, saveSpeechConfig, syncSpeechConfigFromStorage, primeSpeechAudio, setSpeechMuted, isSpeechMuted, type VoiceInputSession } from './services/speechService';
 import { isBrowserAutomationRequest, detectEarlyNavCommand, executeEarlyAction, runBrowserAgent, stopBrowserAgent } from './services/browserAgentService';
 import { getFastChatEnabled, setFastChatEnabled } from './services/ollamaService';
-import { emitUltronEvent, onUltronEvent, setPendingOverlayPrompt } from './services/internalBus';
+import { emitUltronEvent, onUltronEvent, setPendingOverlayPrompt, consumePendingScreenRemark } from './services/internalBus';
 import { sanitizeHttpUrl } from './services/securityService';
 import { getPrivacyModeEnabled, setPrivacyModeEnabled, isIncognitoContext } from './services/privacyService';
 
@@ -375,6 +375,11 @@ export default function App({ isOverlay = false }: { isOverlay?: boolean }) {
     });
     const offPaused = onUltronEvent('ultron-monitoring-paused', onPaused);
     const offMin = onUltronEvent('ultron-minimize', onMin);
+    const queuedRemark = consumePendingScreenRemark<ScreenRemark>();
+    if (queuedRemark?.message) {
+      setRemarkFeedback(null);
+      setScreenRemark(queuedRemark);
+    }
     return () => {
       window.removeEventListener('keydown', onKey);
       offCoach();

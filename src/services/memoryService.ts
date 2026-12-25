@@ -12,7 +12,7 @@ const TRUSTED_DOMAINS = [
   'en.wikipedia.org', 'w3.org', 'web.dev',
 ];
 
-const SENSITIVE_URL_RE = /(login|signin|sign-in|auth|oauth|banking|bank\.|paypal|stripe|checkout|billing|password|reset-password|accounts\.google|mail\.google|outlook\.live|outlook\.office|mail\.yahoo|mail\.proton|proton\.me\/mail|web\.whatsapp|web\.telegram|messages\.google|discord\.com\/channels|app\.slack|teams\.microsoft|linkedin\.com\/messaging|instagram\.com\/direct|messenger\.com|wallet|seed-phrase|recovery|2fa|mfa|totp|169\.254\.169\.254|metadata\.google\.internal|[?&](?:token|access_token|id_token|code|secret|key)=|^chrome:|^chrome-extension:|^about:|^file:|^javascript:|^data:|^vbscript:)/i;
+const SENSITIVE_URL_RE = /(\/(?:login|signin|sign-in|auth|oauth|banking|checkout|billing|password|reset-password)(?:[/?#]|$)|^(?:https?:\/\/)?(?:login|signin|auth|oauth|banking|checkout|billing)\.|bank\.|paypal|stripe|accounts\.google|mail\.google|outlook\.live|outlook\.office|mail\.yahoo|mail\.proton|proton\.me\/mail|web\.whatsapp|web\.telegram|messages\.google|discord\.com\/channels|app\.slack|teams\.microsoft|linkedin\.com\/messaging|instagram\.com\/direct|messenger\.com|\/(?:wallet|seed-phrase|recovery|2fa|mfa|totp)(?:[/?#]|$)|169\.254\.169\.254|metadata\.google\.internal|[?&](?:token|access_token|id_token|code|secret|key)=|^chrome:|^chrome-extension:|^about:|^file:|^javascript:|^data:|^vbscript:)/i;
 
 const SENSITIVE_TEXT_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,

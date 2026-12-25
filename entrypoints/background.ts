@@ -41,10 +41,7 @@ async function generateAiScreenRemark(obs: ScreenObservation): Promise<AiRemarkR
     if (!cfg.enabled) return null;
     if (hasPromptInjection(`${obs.title} ${obs.visibleText} ${obs.selectedText}`)) return null;
 
-    const [style, computeOpts] = await Promise.all([
-      buildPersonalityStyle(),
-      getComputeOptionsAsync(cfg.model),
-    ]);
+    const style = await buildPersonalityStyle();
     const screenFocus = obs.selectedText
       ? `Selected text: "${obs.selectedText}"`
       : `Visible headings: [${obs.headings.join(' | ')}]\nVisible text: ${obs.visibleText.slice(0, 700)}`;
@@ -55,22 +52,33 @@ Page: ${obs.title} (${obs.domain})
 Trigger: ${obs.trigger}${obs.errorCount ? ` | Console Errors: ${obs.errorCount}` : ''}${obs.codeLanguages.length ? ` | Code: ${obs.codeLanguages.join(', ')}` : ''}
 ${screenFocus}`;
 
-    const res = await fetch(`${cfg.baseUrl}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: cfg.model,
-        stream: false,
-        keep_alive: '30m',
-        ...(cfg.model.startsWith('gemma4') ? { think: false } : {}),
-        options: { temperature: 0.35, top_p: 0.85, ...computeOpts, num_predict: 170 },
-        messages: [
-          { role: 'system', content: style },
-          { role: 'user', content: prompt },
-        ],
-      }),
-      signal: AbortSignal.timeout(18000),
-    });
+    const callRemark = async (modelName: string) => {
+      const opts = await getComputeOptionsAsync(modelName);
+      return fetch(`${cfg.baseUrl}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: modelName,
+          stream: false,
+          keep_alive: '30m',
+          ...(modelName.startsWith('gemma4') ? { think: false } : {}),
+          options: { temperature: 0.35, top_p: 0.85, ...opts, num_predict: 110 },
+          messages: [
+            { role: 'system', content: style },
+            { role: 'user', content: prompt },
+          ],
+        }),
+        signal: AbortSignal.timeout(4000),
+      });
+    };
+
+    let res = await callRemark(cfg.model);
+    if (!res.ok && (res.status === 402 || /[-:]cloud$/i.test(cfg.model))) {
+      const localModel = await resolveLocalFallbackModel(cfg.model);
+      if (localModel) {
+        res = await callRemark(localModel);
+      }
+    }
     if (!res.ok) return null;
     const data = await res.json();
     const raw: string = (data.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
